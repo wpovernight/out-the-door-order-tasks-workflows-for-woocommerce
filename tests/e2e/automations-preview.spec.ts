@@ -112,7 +112,9 @@ test('the Automations tab previews example rules and Pro', async ({
 	});
 
 	await tabs.getByRole('button', { name: 'Task Manager' }).click();
-	expect(
-		await searchLook(page.getByRole('searchbox', { name: 'Search' }))
-	).toEqual(look);
+	await expect(tabs.locator('li.active')).toHaveText('Task Manager');
+	// The board may still render its toolbar again; a replaced field reads as unstyled.
+	await expect
+		.poll(() => searchLook(page.getByRole('searchbox', { name: 'Search' })))
+		.toEqual(look);
 });
