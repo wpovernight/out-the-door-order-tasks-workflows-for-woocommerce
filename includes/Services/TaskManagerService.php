@@ -7,6 +7,7 @@ use InvalidArgumentException;
 use RuntimeException;
 use WPO\OTD\Enums\DefaultTaskFields;
 use WPO\OTD\Enums\TaskFieldTypes;
+use WPO\OTD\Exceptions\InvalidTaskFieldValuesException;
 use WPO\OTD\Exceptions\TaskCreatedWithErrorException;
 use WPO\OTD\Models\Task;
 use WPO\OTD\Models\TaskField;
@@ -212,6 +213,10 @@ final class TaskManagerService {
 	 *
 	 * The title and description are sanitized, then cut to what their columns hold.
 	 *
+	 * Each field value names its field by 'field_id'; a list stores one value per item, in its order. Values for a
+	 * field that exists pass through the wpo_otd_task_set_field_value filter first: when it refuses any, nothing is
+	 * saved.
+	 *
 	 * When the task's field values cannot be worked out or saved, the task is removed again and the failure is
 	 * rethrown. Once they are saved, the task is kept: a failure while reading it back or in a wpo_otd_task_created
 	 * listener is rethrown as TaskCreatedWithErrorException, which carries the task's ID, so a caller does not create
@@ -223,6 +228,7 @@ final class TaskManagerService {
 	 *
 	 * @return array<string, mixed>|null
 	 *
+	 * @throws InvalidTaskFieldValuesException When a field value is refused; nothing is saved.
 	 * @throws TaskCreatedWithErrorException When the task was created, but reading it back or announcing it failed.
 	 * @throws Exception|\Throwable When the task could not be created.
 	 */
@@ -237,15 +243,27 @@ final class TaskManagerService {
 
 		$status_id          = null;
 		$field_values_array = array();
+		$fields             = empty( $field_values ) ? array() : $this->get_all_fields( 'id' );
+		$errors             = array();
 
 		foreach ( $field_values ?? array() as $field_value ) {
-			$field_id                        = (int) $field_value['field_id'];
-			$value                           = $field_value['value'];
+			$field_id = (int) $field_value['field_id'];
+			$value    = $field_value['value'];
+
+			// A field ID that names no field is kept as sent: saving it fails, which removes the task again.
+			if ( isset( $fields[ $field_id ] ) ) {
+				$value = $this->filter_field_value( $value, $fields[ $field_id ], null, $errors );
+			}
+
 			$field_values_array[ $field_id ] = $value;
 
 			if ( DefaultTaskFields::STATUS === $field_id && ! empty( $value ) ) {
 				$status_id = (int) $value;
 			}
+		}
+
+		if ( ! empty( $errors ) ) {
+			throw new InvalidTaskFieldValuesException( $errors );
 		}
 
 		// Every task sits in a status column: without one, it starts in the first.
@@ -330,8 +348,12 @@ final class TaskManagerService {
 	 * changed: the exception means the update was partly saved, and wpo_otd_task_updated does not fire.
 	 *
 	 * Each field value names its field by 'field_id'. A 'field_slug' sent with it is ignored: the change is reported
-	 * under the slug of the field it is saved to. A value for a field that does not exist is skipped. A field sent
-	 * more than once saves its last value, and only that value is compared with the stored one.
+	 * under the slug of the field it is saved to. A value for a field that does not exist is skipped, and so is a null
+	 * value; an empty list clears the field. A list replaces all of the field's stored values, one per item, in its
+	 * order. A field sent more than once saves its last value, and only that value is compared with the stored one.
+	 *
+	 * Each value passes through the wpo_otd_task_set_field_value filter before anything is saved: when it refuses any,
+	 * nothing of the task changes.
 	 *
 	 * A title or description sent is sanitized, then cut to what its column holds.
 	 *
@@ -341,6 +363,7 @@ final class TaskManagerService {
 	 *
 	 * @return array|null
 	 * @throws InvalidArgumentException If the task does not exist.
+	 * @throws InvalidTaskFieldValuesException When a field value is refused; nothing is saved.
 	 * @throws RuntimeException If the persistence call fails.
 	 * @throws Exception If a title is sent that is empty once sanitized and fitted, or the field values fail to save.
 	 * @throws \Throwable
@@ -364,6 +387,30 @@ final class TaskManagerService {
 		}
 		if ( array_key_exists( 'description', $task_data ) ) {
 			$task_data['description'] = $this->fit_to_column( 'description', sanitize_textarea_field( (string) $task_data['description'] ) );
+		}
+
+		$fields  = empty( $field_values ) ? array() : $this->get_all_fields( 'id' );
+		$entries = array();
+		$errors  = array();
+
+		foreach ( $field_values ?? array() as $field_value ) {
+			if ( ! isset( $field_value['field_id'], $field_value['value'] ) ) {
+				continue;
+			}
+
+			$field_id = (int) $field_value['field_id'];
+			if ( ! isset( $fields[ $field_id ] ) ) {
+				continue;
+			}
+
+			$entries[] = array(
+				'field_id' => $field_id,
+				'value'    => $this->filter_field_value( $field_value['value'], $fields[ $field_id ], $task_id, $errors ),
+			);
+		}
+
+		if ( ! empty( $errors ) ) {
+			throw new InvalidTaskFieldValuesException( $errors );
 		}
 
 		$updated_fields     = array();
@@ -390,22 +437,13 @@ final class TaskManagerService {
 			);
 		}
 
-		if ( ! empty( $field_values ) ) {
+		if ( ! empty( $entries ) ) {
 			// Read once for every entry, rather than a query per field.
 			$current_field_values = $this->get_field_values_for_task( $task_id );
-			$fields               = $this->get_all_fields( 'id' );
 
-			foreach ( $field_values as $field_value ) {
-				if ( ! isset( $field_value['field_id'], $field_value['value'] ) ) {
-					continue;
-				}
-
-				$field_id = (int) $field_value['field_id'];
-				if ( ! isset( $fields[ $field_id ] ) ) {
-					continue;
-				}
-
-				$value                           = $field_value['value'];
+			foreach ( $entries as $entry ) {
+				$field_id                        = $entry['field_id'];
+				$value                           = $entry['value'];
 				$field_slug                      = $fields[ $field_id ]->slug;
 				$field_values_array[ $field_id ] = $value;
 
@@ -941,6 +979,9 @@ final class TaskManagerService {
 	 *
 	 * Fires wpo_otd_task_updated when the value is saved and differs from the stored one.
 	 *
+	 * Writes one stored value, unchecked by the wpo_otd_task_set_field_value filter. A list is stored serialized, as
+	 * one value: to store a list as one value per item, use update_task().
+	 *
 	 * @param int $task_id
 	 * @param int $field_id
 	 * @param mixed $value
@@ -964,6 +1005,9 @@ final class TaskManagerService {
 	 *
 	 * When any saved value differs from the stored one, fires wpo_otd_task_updated once, listing each such value. When
 	 * some values fail, the others stay saved and are still listed. A value for a field that does not exist fails.
+	 *
+	 * Writes one stored value per field, unchecked by the wpo_otd_task_set_field_value filter. A list is stored
+	 * serialized, as one value: to store a list as one value per item, use update_task().
 	 *
 	 * @param int $task_id
 	 * @param array $field_data
@@ -1588,6 +1632,47 @@ final class TaskManagerService {
 	 */
 	private function normalize_for_comparison( mixed $value ): string {
 		return is_scalar( $value ) || null === $value ? (string) $value : (string) wp_json_encode( $value );
+	}
+
+	/**
+	 * A value sent for a task field, as the wpo_otd_task_set_field_value filter leaves it.
+	 *
+	 * @param mixed                   $value
+	 * @param TaskField               $field
+	 * @param int|null                $task_id Null while the task is created.
+	 * @param array<string, string[]> $errors  Gets the filter's messages under the field's slug when it refuses the
+	 *                                         value.
+	 *
+	 * @return mixed Null when the value is refused.
+	 */
+	private function filter_field_value( mixed $value, TaskField $field, ?int $task_id, array &$errors ): mixed {
+		/**
+		 * Filters a value sent for a task field, before anything of the task is saved, on create and on update. Runs
+		 * for every field that exists, core's own included, but never for a field ID that names no field, nor for the
+		 * values core sets itself, such as a new task's position.
+		 *
+		 * Return the value to store: a scalar; a list of scalars, stored as one value per item in its order, which
+		 * replaces all of the field's stored values; or null, which clears the field. A list's order does not count
+		 * when an update is compared with the stored values. Return a WP_Error to refuse the value: nothing of the task
+		 * is saved, and its messages are reported under the field's slug, as the REST API's "invalid_data" errors.
+		 *
+		 * @param mixed     $value   The value as sent.
+		 * @param TaskField $field   The field it is sent for.
+		 * @param int|null  $task_id The task being updated; null while it is created.
+		 */
+		$filtered = apply_filters( 'wpo_otd_task_set_field_value', $value, $field, $task_id );
+
+		if ( is_wp_error( $filtered ) ) {
+			$messages = array_values(
+				array_filter( array_map( 'strval', $filtered->get_error_messages() ), static fn( string $message ): bool => '' !== $message )
+			);
+
+			$errors[ $field->slug ] = array_merge( $errors[ $field->slug ] ?? array(), $messages ?: array( 'The value is not valid.' ) );
+
+			return null;
+		}
+
+		return $filtered;
 	}
 
 	/**

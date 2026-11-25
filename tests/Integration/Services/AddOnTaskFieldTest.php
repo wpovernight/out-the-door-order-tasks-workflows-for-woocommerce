@@ -3,6 +3,7 @@
 namespace WPO\OTD\Tests\Integration\Services;
 
 use WPO\OTD\Enums\DefaultTaskFields;
+use WPO\OTD\Exceptions\InvalidTaskFieldValuesException;
 use WPO\OTD\Services\TaskManagerService;
 use WPO\OTD\Tests\IntegrationTestCase;
 
@@ -36,6 +37,245 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 
 		$listed = array_column( $this->service->get_all_tasks_with_fields(), null, 'id' );
 		$this->assertSame( array( '12', '11', '13' ), $this->raw_values( $listed[ $task['id'] ] ) );
+	}
+
+	public function test_a_list_sent_on_update_replaces_the_stored_values_and_an_empty_list_clears_them(): void {
+		$task = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1', '2' ) ), $this->order( '50' ) ) );
+
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array( '3', '1' ) ) ) );
+		$this->assertSame( array( '3', '1' ), $this->field_values( $task['id'], $this->field_id ) );
+		$this->assertSame( '50', $this->field_value( $task['id'], DefaultTaskFields::ORDER ), 'A field not sent keeps its value.' );
+
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array() ) ) );
+		$this->assertSame( array(), $this->field_values( $task['id'], $this->field_id ) );
+		$this->assertNull( $this->raw_values( $this->service->get_task_with_fields( $task['id'] ) ) );
+	}
+
+	public function test_the_filter_gets_each_value_sent_and_its_result_is_stored(): void {
+		$calls = array();
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static function ( $value, $field, $task_id ) use ( &$calls ) {
+				$calls[] = array( $field->slug, $value, $task_id );
+
+				return 'helpers' === $field->slug ? array_values( array_unique( array_map( 'trim', $value ) ) ) : $value;
+			},
+			10,
+			3
+		);
+		$created = null;
+		add_action(
+			'wpo_otd_task_created',
+			static function ( $task_id, $task, $field_values ) use ( &$created ) {
+				$created = $field_values;
+			},
+			10,
+			3
+		);
+
+		$task = $this->service->create_task( 'Pack', '', array( $this->helpers( array( ' 7', '7', '8' ) ), $this->order( '50' ) ) );
+
+		$this->assertSame( array( '7', '8' ), $this->field_values( $task['id'], $this->field_id ) );
+		$this->assertSame( array( '7', '8' ), $created[ $this->field_id ] );
+		$this->assertSame(
+			array( array( 'helpers', array( ' 7', '7', '8' ), null ), array( 'order', '50', null ) ),
+			$calls,
+			'Only the values sent are filtered, not those core sets itself, and a new task has no ID yet.'
+		);
+
+		$calls = array();
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array( '9 ', '9' ) ) ) );
+
+		$this->assertSame( array( '9' ), $this->field_values( $task['id'], $this->field_id ) );
+		$this->assertSame( array( array( 'helpers', array( '9 ', '9' ), $task['id'] ) ), $calls );
+	}
+
+	public function test_a_value_the_filter_turns_to_null_clears_the_field(): void {
+		$task = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1', '2' ) ) ) );
+		add_filter( 'wpo_otd_task_set_field_value', '__return_null' );
+
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array( '3' ) ) ) );
+
+		$this->assertSame( array(), $this->field_values( $task['id'], $this->field_id ) );
+	}
+
+	public function test_a_value_refused_on_create_saves_nothing(): void {
+		$this->refuse_helpers();
+		$announced = false;
+		add_action(
+			'wpo_otd_task_created',
+			static function () use ( &$announced ) {
+				$announced = true;
+			}
+		);
+
+		$exception = $this->catch_refusal(
+			fn() => $this->service->create_task( 'Pack', '', array( $this->helpers( array( '5' ) ), $this->order( '50' ) ) )
+		);
+
+		$this->assertSame( array( 'helpers' => array( 'No helpers here.', 'Not today.' ) ), $exception->get_errors() );
+		$this->assertSame( 0, $this->count_rows( 'tasks' ) );
+		$this->assertSame( 0, $this->count_rows( 'task_field_values' ) );
+		$this->assertFalse( $announced );
+	}
+
+	public function test_a_value_refused_on_update_changes_nothing_of_the_task(): void {
+		$todo = $this->status_option_id( 'not_started' );
+		$task = $this->service->create_task(
+			'Before',
+			'Old',
+			array( $this->helpers( array( '1' ) ), array( 'field_id' => DefaultTaskFields::STATUS, 'value' => $todo ) )
+		);
+		$this->refuse_helpers();
+		$announced = false;
+		add_action(
+			'wpo_otd_task_updated',
+			static function () use ( &$announced ) {
+				$announced = true;
+			}
+		);
+
+		$this->catch_refusal(
+			fn() => $this->service->update_task(
+				$task['id'],
+				array( 'title' => 'After', 'description' => 'New' ),
+				array(
+					array( 'field_id' => DefaultTaskFields::STATUS, 'value' => $this->status_option_id( 'done' ) ),
+					$this->helpers( array( '2' ) ),
+				)
+			)
+		);
+
+		$stored = $this->service->get_task( $task['id'] );
+		$this->assertSame( array( 'Before', 'Old' ), array( $stored->title, $stored->description ) );
+		$this->assertSame( array( '1' ), $this->field_values( $task['id'], $this->field_id ) );
+		$this->assertSame( (string) $todo, $this->field_value( $task['id'], DefaultTaskFields::STATUS ) );
+		$this->assertNull( $this->field_value( $task['id'], DefaultTaskFields::DONE_DATE ) );
+		$this->assertFalse( $announced );
+	}
+
+	public function test_the_errors_of_every_refused_field_are_reported_together(): void {
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static fn( $value, $field ) => new \WP_Error( 'refused', '', array( 'field' => $field->slug ) ),
+			10,
+			2
+		);
+
+		$exception = $this->catch_refusal(
+			fn() => $this->service->create_task( 'Pack', '', array( $this->helpers( array( '5' ) ), $this->order( '50' ) ) )
+		);
+
+		$this->assertSame(
+			array(
+				'helpers' => array( 'The value is not valid.' ),
+				'order'   => array( 'The value is not valid.' ),
+			),
+			$exception->get_errors(),
+			'Core\'s own fields are filtered too, and a refusal without a message gets one.'
+		);
+	}
+
+	public function test_a_field_id_that_names_no_field_is_not_filtered_and_keeps_its_old_handling(): void {
+		$filtered = array();
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static function ( $value, $field ) use ( &$filtered ) {
+				$filtered[] = $field->slug;
+
+				return $value;
+			},
+			10,
+			2
+		);
+		$task = $this->service->create_task( 'Pack', '' );
+
+		$this->service->update_task( $task['id'], array(), array( array( 'field_id' => 999999, 'value' => 'lost' ) ) );
+
+		$this->assertSame( array(), $filtered );
+		$this->assertSame( array(), $this->field_values( $task['id'], 999999 ), 'Skipped on update.' );
+
+		global $wpdb;
+		add_filter( 'wpo_otd_logging_enabled', '__return_false' );
+		$suppressed = $wpdb->suppress_errors( true );
+		$refused    = null;
+
+		try {
+			$this->service->create_task( 'Ghost', '', array( array( 'field_id' => 999999, 'value' => 'lost' ) ) );
+		} catch ( \Exception $exception ) {
+			$refused = $exception->getMessage();
+		} finally {
+			$wpdb->suppress_errors( $suppressed );
+		}
+
+		$this->assertStringStartsWith( 'Failed to save the task\'s field values.', (string) $refused, 'The foreign key refuses it.' );
+		$this->assertSame( array(), $filtered );
+		$this->assertSame( 1, $this->count_rows( 'tasks' ), 'The task is removed again.' );
+	}
+
+	public function test_deleting_a_task_removes_its_values_and_archiving_keeps_them(): void {
+		$task = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1', '2' ) ) ) );
+
+		$this->service->archive_task( $task['id'] );
+		$this->service->unarchive_task( $task['id'] );
+		$this->assertSame( array( '1', '2' ), $this->field_values( $task['id'], $this->field_id ) );
+
+		$this->service->delete_task( $task['id'] );
+		$this->assertSame( array(), $this->field_values( $task['id'], $this->field_id ) );
+	}
+
+	/**
+	 * Refuse every value of the add-on field, with two messages.
+	 *
+	 * @return void
+	 */
+	private function refuse_helpers(): void {
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static function ( $value, $field ) {
+				if ( 'helpers' !== $field->slug ) {
+					return $value;
+				}
+
+				$error = new \WP_Error( 'no_helpers', 'No helpers here.' );
+				$error->add( 'not_today', 'Not today.' );
+
+				return $error;
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Run code expected to refuse field values, and return the refusal.
+	 *
+	 * @param callable $run
+	 *
+	 * @return InvalidTaskFieldValuesException
+	 */
+	private function catch_refusal( callable $run ): InvalidTaskFieldValuesException {
+		try {
+			$run();
+		} catch ( InvalidTaskFieldValuesException $exception ) {
+			return $exception;
+		}
+
+		$this->fail( 'The field values were not refused.' );
+	}
+
+	/**
+	 * A field value entry for the order field.
+	 *
+	 * @param string $order_id
+	 *
+	 * @return array
+	 */
+	private function order( string $order_id ): array {
+		return array(
+			'field_id' => DefaultTaskFields::ORDER,
+			'value'    => $order_id,
+		);
 	}
 
 	/**

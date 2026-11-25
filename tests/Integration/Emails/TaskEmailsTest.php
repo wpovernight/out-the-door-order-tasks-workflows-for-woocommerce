@@ -218,6 +218,36 @@ class TaskEmailsTest extends IntegrationTestCase {
 		$this->assertCount( 1, $this->sent() );
 	}
 
+	public function test_a_change_to_a_monitored_add_on_field_is_emailed(): void {
+		$this->enable( 'wpo_otd_task_updated', array( 'recipient' => 'ops@example.org' ) );
+		add_filter( 'wpo_otd_task_updated_email_monitored_fields', static fn() => array( 'helpers' ) );
+		$field_id = (int) $this->tasks->create_field( array( 'label' => 'Helpers', 'slug' => 'helpers', 'type' => 'text' ) );
+		$id       = $this->create_task( 'Helped' );
+
+		// Rebuilt with the settings above.
+		$instance = new ReflectionProperty( \WC_Emails::class, 'instance' );
+		$instance->setValue( null, null );
+
+		// The email is going out once it asks for its recipients; none, so the test stops before it is rendered.
+		$emailed = array();
+		add_filter(
+			'wpo_otd_email_recipients',
+			static function ( $recipients, $task ) use ( &$emailed ) {
+				$emailed[] = $task['title'];
+
+				return array();
+			},
+			10,
+			2
+		);
+
+		$this->tasks->update_task( $id, array( 'title' => 'Helped again' ), array() );
+		$this->assertSame( array(), $emailed, 'Only the add-on field is monitored.' );
+
+		$this->tasks->update_task( $id, array(), array( array( 'field_id' => $field_id, 'value' => array( '4', '2' ) ) ) );
+		$this->assertSame( array( 'Helped again' ), $emailed );
+	}
+
 	public function test_a_move_to_another_status_sends_the_current_task(): void {
 		$this->enable( 'wpo_otd_task_updated', array( 'recipient' => 'ops@example.org' ) );
 		$id    = $this->create_task( 'Moved task' );

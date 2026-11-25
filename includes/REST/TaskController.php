@@ -7,6 +7,7 @@ use WP_REST_Response;
 use WP_REST_Server;
 use WP_Error;
 use WPO\OTD\Core\Logger;
+use WPO\OTD\Exceptions\InvalidTaskFieldValuesException;
 use WPO\OTD\Exceptions\TaskCreatedWithErrorException;
 use WPO\OTD\Services\TaskManagerService;
 use WPO\OTD\Services\TaskStatusRoleService;
@@ -359,6 +360,8 @@ class TaskController extends BaseRestController {
 				$data['description'] ?? '',
 				$data['field_values'] ?? array()
 			);
+		} catch ( InvalidTaskFieldValuesException $e ) {
+			return $this->invalid_data( $e->get_errors(), 'Invalid data provided' );
 		} catch ( TaskCreatedWithErrorException $e ) {
 			return $this->task_created_with_error( $e );
 		} catch ( \Throwable $e ) {
@@ -479,6 +482,8 @@ class TaskController extends BaseRestController {
 			$task = apply_filters( 'wpo_otd_rest_prepare_task', $task, $request );
 
 			return $this->respond( $task );
+		} catch ( InvalidTaskFieldValuesException $e ) {
+			return $this->invalid_data( $e->get_errors(), 'Invalid data provided' );
 		} catch ( \InvalidArgumentException $e ) {
 			return new WP_Error( 'not_found', $e->getMessage(), array( 'status' => 404 ) );
 		} catch ( \Throwable $e ) {

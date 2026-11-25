@@ -269,6 +269,47 @@ class TaskControllerTest extends RestTestCase {
 		$this->assertSame( 'Valid', $this->make( TaskManagerService::class )->get_task( $id )->title );
 	}
 
+	public function test_a_list_for_an_add_on_field_is_stored_on_create_and_update(): void {
+		$field_id = $this->add_on_field();
+
+		$response = $this->request( 'POST', '/tasks', array( 'title' => 'Helped', 'field_values' => array( array( 'field_id' => $field_id, 'value' => array( '4', '2' ) ) ) ) );
+
+		$this->assertResponse( 200, $response );
+		$data = $this->json( $response )['data'];
+		$this->assertSame( array( '4', '2' ), array_column( array_column( $data['fields'], null, 'slug' )['helpers']['values'], 'raw' ) );
+
+		$response = $this->request( 'PUT', "/tasks/{$data['id']}", array( 'field_values' => array( array( 'field_id' => $field_id, 'value' => array( '3' ) ) ) ) );
+
+		$this->assertResponse( 200, $response );
+		$this->assertSame( array( '3' ), $this->field_values( $data['id'], $field_id ) );
+	}
+
+	public function test_a_refused_field_value_is_invalid_data_under_the_field_slug(): void {
+		$field_id = $this->add_on_field();
+		$id       = $this->create_task( 'Valid' );
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static fn( $value, $field ) => 'helpers' === $field->slug ? new \WP_Error( 'no_helpers', 'Pick someone who can help.' ) : $value,
+			10,
+			2
+		);
+		$body = array(
+			'title'        => 'Changed',
+			'field_values' => array( array( 'field_id' => $field_id, 'value' => array( '9' ) ) ),
+		);
+
+		$created = $this->request( 'POST', '/tasks', $body );
+		$updated = $this->request( 'PUT', "/tasks/{$id}", $body );
+
+		foreach ( array( $created, $updated ) as $response ) {
+			$this->assertResponse( 400, $response, 'invalid_data' );
+			$this->assertSame( array( 'helpers' => array( 'Pick someone who can help.' ) ), $this->json( $response )['data']['errors'] );
+		}
+		$this->assertCount( 1, $this->make( TaskManagerService::class )->get_all_tasks() );
+		$this->assertSame( 'Valid', $this->make( TaskManagerService::class )->get_task( $id )->title );
+		$this->assertSame( array(), $this->field_values( $id, $field_id ) );
+	}
+
 	public function test_deleting_a_task(): void {
 		$id = $this->create_task( 'Doomed' );
 
@@ -637,6 +678,21 @@ class TaskControllerTest extends RestTestCase {
 			'',
 			array( $this->status( $status_id ?? $this->status_option_id( 'not_started' ) ) )
 		)['id'];
+	}
+
+	/**
+	 * Add a task field core does not define, the way an add-on adds one.
+	 *
+	 * @return int Its ID.
+	 */
+	private function add_on_field(): int {
+		return (int) $this->make( TaskManagerService::class )->create_field(
+			array(
+				'label' => 'Helpers',
+				'slug'  => 'helpers',
+				'type'  => 'text',
+			)
+		);
 	}
 
 	/**
