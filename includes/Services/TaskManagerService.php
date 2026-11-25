@@ -1647,7 +1647,7 @@ final class TaskManagerService {
 	 * @param array<string, string[]> $errors  Gets the filter's messages under the field's slug when it refuses the
 	 *                                         value.
 	 *
-	 * @return mixed Null when the value is refused.
+	 * @return mixed Null when the value is refused, by the filter or for a shape the database cannot store.
 	 */
 	private function filter_field_value( mixed $value, TaskField $field, ?int $task_id, array &$errors ): mixed {
 		/**
@@ -1658,7 +1658,8 @@ final class TaskManagerService {
 		 * Return the value to store: a scalar; a list of scalars, stored as one value per item in its order, which
 		 * replaces all of the field's stored values; or null, which clears the field. A list's order does not count
 		 * when an update is compared with the stored values. Return a WP_Error to refuse the value: nothing of the task
-		 * is saved, and its messages are reported under the field's slug, as the REST API's "invalid_data" errors.
+		 * is saved, and its messages are reported under the field's slug, as the REST API's "invalid_data" errors. Any
+		 * other result, such as a nested list or an object, is refused the same way.
 		 *
 		 * @param mixed     $value   The value as sent.
 		 * @param TaskField $field   The field it is sent for.
@@ -1672,6 +1673,17 @@ final class TaskManagerService {
 			);
 
 			$errors[ $field->slug ] = array_merge( $errors[ $field->slug ] ?? array(), $messages ?: array( 'The value is not valid.' ) );
+
+			return null;
+		}
+
+		// The database stores one string per value: a nested list or an object would be saved as an empty one.
+		$storable = null === $filtered || is_scalar( $filtered ) || (
+			is_array( $filtered ) && array_is_list( $filtered ) && array() === array_filter( $filtered, static fn( $item ): bool => ! is_scalar( $item ) )
+		);
+
+		if ( ! $storable ) {
+			$errors[ $field->slug ][] = 'The value must be a single value or a list of single values.';
 
 			return null;
 		}

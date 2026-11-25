@@ -15,6 +15,8 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 
 	private int $field_id;
 
+	private const MALFORMED = 'The value must be a single value or a list of single values.';
+
 	public function set_up() {
 		parent::set_up();
 
@@ -222,6 +224,75 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 			$exception->get_errors(),
 			'Core\'s own fields are filtered too, and a refusal without a message gets one.'
 		);
+	}
+
+	/**
+	 * @dataProvider malformed_value_provider
+	 */
+	public function test_a_malformed_value_is_refused_on_create_and_nothing_is_saved( mixed $value ): void {
+		$exception = $this->catch_refusal(
+			fn() => $this->service->create_task( 'Pack', '', array( $this->helpers( $value ), $this->order( '50' ) ) )
+		);
+
+		$this->assertSame( array( 'helpers' => array( self::MALFORMED ) ), $exception->get_errors() );
+		$this->assertSame( 0, $this->count_rows( 'tasks' ) );
+		$this->assertSame( 0, $this->count_rows( 'task_field_values' ) );
+	}
+
+	/**
+	 * @dataProvider malformed_value_provider
+	 */
+	public function test_a_malformed_value_is_refused_on_update_and_nothing_changes( mixed $value ): void {
+		$task = $this->service->create_task( 'Before', 'Old', array( $this->helpers( array( '1' ) ), $this->order( '50' ) ) );
+
+		$exception = $this->catch_refusal(
+			fn() => $this->service->update_task(
+				$task['id'],
+				array( 'title' => 'After', 'description' => 'New' ),
+				array( $this->order( '60' ), $this->helpers( $value ) )
+			)
+		);
+
+		$this->assertSame( array( 'helpers' => array( self::MALFORMED ) ), $exception->get_errors() );
+		$stored = $this->service->get_task( $task['id'] );
+		$this->assertSame( array( 'Before', 'Old' ), array( $stored->title, $stored->description ) );
+		$this->assertSame( array( '1' ), $this->field_values( $task['id'], $this->field_id ) );
+		$this->assertSame( '50', $this->field_value( $task['id'], DefaultTaskFields::ORDER ) );
+	}
+
+	public function malformed_value_provider(): array {
+		return array(
+			'nested list'          => array( array( array( 'a' ) ) ),
+			'object as array'      => array( array( 'a' => '1' ) ),
+			'list holding objects' => array( array( array( 'a' => '1' ) ) ),
+			'object'               => array( (object) array( 'a' => '1' ) ),
+		);
+	}
+
+	public function test_a_malformed_value_the_filter_returns_is_refused_with_the_other_refusals(): void {
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static fn( $value, $field ) => match ( $field->slug ) {
+				'helpers' => array( array( '7' ) ),
+				'order'   => new \WP_Error( 'no_order', 'No such order.' ),
+				default   => $value,
+			},
+			10,
+			2
+		);
+
+		$exception = $this->catch_refusal(
+			fn() => $this->service->create_task( 'Pack', '', array( $this->helpers( array( '7' ) ), $this->order( '50' ) ) )
+		);
+
+		$this->assertSame(
+			array(
+				'helpers' => array( self::MALFORMED ),
+				'order'   => array( 'No such order.' ),
+			),
+			$exception->get_errors()
+		);
+		$this->assertSame( 0, $this->count_rows( 'tasks' ) );
 	}
 
 	public function test_a_field_id_that_names_no_field_is_not_filtered_and_keeps_its_old_handling(): void {

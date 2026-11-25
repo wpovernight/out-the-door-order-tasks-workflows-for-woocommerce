@@ -310,6 +310,40 @@ class TaskControllerTest extends RestTestCase {
 		$this->assertSame( array(), $this->field_values( $id, $field_id ) );
 	}
 
+	/**
+	 * @dataProvider malformed_field_value_provider
+	 */
+	public function test_a_malformed_field_value_is_invalid_data_and_saves_nothing( array $value ): void {
+		$field_id = $this->add_on_field();
+		$id       = $this->create_task( 'Valid' );
+		$this->make( TaskManagerService::class )->update_task( $id, array(), array( array( 'field_id' => $field_id, 'value' => array( '1' ) ) ) );
+		$body = array(
+			'title'        => 'Changed',
+			'field_values' => array( array( 'field_id' => $field_id, 'value' => $value ) ),
+		);
+
+		$created = $this->request( 'POST', '/tasks', $body );
+		$updated = $this->request( 'PUT', "/tasks/{$id}", $body );
+
+		foreach ( array( $created, $updated ) as $response ) {
+			$this->assertResponse( 400, $response, 'invalid_data' );
+			$this->assertSame(
+				array( 'helpers' => array( 'The value must be a single value or a list of single values.' ) ),
+				$this->json( $response )['data']['errors']
+			);
+		}
+		$this->assertCount( 1, $this->make( TaskManagerService::class )->get_all_tasks() );
+		$this->assertSame( 'Valid', $this->make( TaskManagerService::class )->get_task( $id )->title );
+		$this->assertSame( array( '1' ), $this->field_values( $id, $field_id ) );
+	}
+
+	public function malformed_field_value_provider(): array {
+		return array(
+			'nested list' => array( array( array( 'a' ) ) ),
+			'object'      => array( array( 'a' => '1' ) ),
+		);
+	}
+
 	public function test_deleting_a_task(): void {
 		$id = $this->create_task( 'Doomed' );
 
