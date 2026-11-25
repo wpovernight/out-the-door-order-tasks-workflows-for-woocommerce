@@ -238,6 +238,78 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 		return $cases;
 	}
 
+	/**
+	 * @dataProvider single_value_field_provider
+	 */
+	public function test_a_list_for_one_of_cores_single_value_fields_is_refused_on_create( int $field_id, string $slug ): void {
+		$refusal = $this->catch_refusal(
+			fn() => $this->service->create_task( 'Pack', '', array( array( 'field_id' => $field_id, 'value' => array( '2' ) ), $this->helpers( array( '1' ) ) ) )
+		);
+
+		$this->assertSame( array( $slug => array( 'This field takes a single value, not a list.' ) ), $refusal->get_errors() );
+		$this->assertSame( 0, $this->count_rows( 'tasks' ) );
+	}
+
+	/**
+	 * @dataProvider single_value_field_provider
+	 */
+	public function test_a_list_for_one_of_cores_single_value_fields_is_refused_on_update( int $field_id, string $slug ): void {
+		$task   = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1' ) ) ) );
+		$stored = $this->field_values( $task['id'], $field_id );
+
+		$refusal = $this->catch_refusal(
+			fn() => $this->service->update_task( $task['id'], array(), array( array( 'field_id' => $field_id, 'value' => array( '2' ) ), $this->helpers( array( '3' ) ) ) )
+		);
+
+		$this->assertSame( array( $slug => array( 'This field takes a single value, not a list.' ) ), $refusal->get_errors() );
+		$this->assertSame( $stored, $this->field_values( $task['id'], $field_id ) );
+		$this->assertSame( array( '1' ), $this->field_values( $task['id'], $this->field_id ) );
+	}
+
+	public function single_value_field_provider(): array {
+		return array(
+			'status'        => array( DefaultTaskFields::STATUS, 'status' ),
+			'position'      => array( DefaultTaskFields::POSITION, 'position' ),
+			'creator'       => array( DefaultTaskFields::CREATOR, 'creator' ),
+			'due date'      => array( DefaultTaskFields::DUE_DATE, 'due_date' ),
+			'done date'     => array( DefaultTaskFields::DONE_DATE, 'done_date' ),
+			'archived date' => array( DefaultTaskFields::ARCHIVED_DATE, 'archived_date' ),
+			'priority'      => array( DefaultTaskFields::PRIORITY, 'priority' ),
+		);
+	}
+
+	public function test_a_status_sent_as_a_list_of_its_option_is_refused_and_the_task_stays_in_its_column(): void {
+		$task   = $this->service->create_task( 'Pack', '' );
+		$status = $this->field_value( $task['id'], DefaultTaskFields::STATUS );
+		$doing  = (string) $this->status_option_id( 'in_progress' );
+
+		$refusal = $this->catch_refusal(
+			fn() => $this->service->update_task( $task['id'], array(), array( array( 'field_id' => DefaultTaskFields::STATUS, 'value' => array( $doing ) ) ) )
+		);
+
+		$this->assertSame( array( 'status' => array( 'This field takes a single value, not a list.' ) ), $refusal->get_errors() );
+		$this->assertSame( $status, $this->field_value( $task['id'], DefaultTaskFields::STATUS ) );
+	}
+
+	public function test_the_order_field_still_takes_a_list(): void {
+		$task = $this->service->create_task( 'Pack', '', array( array( 'field_id' => DefaultTaskFields::ORDER, 'value' => array( '50', '51' ) ) ) );
+
+		$this->assertSame( array( '50', '51' ), $this->field_values( $task['id'], DefaultTaskFields::ORDER ) );
+
+		$this->service->update_task( $task['id'], array(), array( array( 'field_id' => DefaultTaskFields::ORDER, 'value' => array( '52' ) ) ) );
+
+		$this->assertSame( array( '52' ), $this->field_values( $task['id'], DefaultTaskFields::ORDER ) );
+	}
+
+	public function test_an_empty_list_still_clears_one_of_cores_single_value_fields(): void {
+		$high = (string) $this->priority_option_id( 'high' );
+		$task = $this->service->create_task( 'Pack', '', array( array( 'field_id' => DefaultTaskFields::PRIORITY, 'value' => $high ) ) );
+
+		$this->service->update_task( $task['id'], array(), array( array( 'field_id' => DefaultTaskFields::PRIORITY, 'value' => array() ) ) );
+
+		$this->assertSame( array(), $this->field_values( $task['id'], DefaultTaskFields::PRIORITY ) );
+	}
+
 	public function test_a_value_refused_on_create_saves_nothing(): void {
 		$this->refuse_helpers();
 		$announced = false;

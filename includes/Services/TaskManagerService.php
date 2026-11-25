@@ -1727,7 +1727,8 @@ final class TaskManagerService {
 		 * replaces all of the field's stored values; or null, which clears the field. A list's order does not count
 		 * when an update is compared with the stored values. Return a WP_Error to refuse the value: nothing of the task
 		 * is saved, and its messages are reported under the field's slug, as the REST API's "invalid_data" errors. Any
-		 * other result, such as a nested list or an object, is refused the same way.
+		 * other result, such as a nested list or an object, is refused the same way, and so is a list of values for one
+		 * of core's own fields, which hold a single value each, the order field aside.
 		 *
 		 * @param mixed     $value   The value as sent: null or an empty list clears the field, a field left out keeps its
 		 *                           values. A required field's empty value is refused before the filter runs.
@@ -1753,6 +1754,19 @@ final class TaskManagerService {
 
 		if ( ! $storable ) {
 			$errors[ $field->slug ][] = 'The value must be a single value or a list of single values.';
+
+			return null;
+		}
+
+		// Core's own fields hold one value each, the order field aside, which links a task to several orders. An empty
+		// list still clears one.
+		if (
+			is_array( $filtered )
+			&& array() !== $filtered
+			&& DefaultTaskFields::is_default( $field->id )
+			&& DefaultTaskFields::ORDER !== $field->id
+		) {
+			$errors[ $field->slug ][] = 'This field takes a single value, not a list.';
 
 			return null;
 		}

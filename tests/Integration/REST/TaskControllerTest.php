@@ -303,6 +303,25 @@ class TaskControllerTest extends RestTestCase {
 		}
 	}
 
+	public function test_a_list_for_a_single_value_field_is_invalid_data_and_the_order_field_takes_a_list(): void {
+		$id    = $this->create_task( 'Valid' );
+		$doing = (string) $this->status_option_id( 'in_progress' );
+
+		$updated = $this->request( 'PUT', "/tasks/{$id}", array( 'field_values' => array( array( 'field_id' => DefaultTaskFields::STATUS, 'value' => array( $doing ) ) ) ) );
+		$created = $this->request( 'POST', '/tasks', array( 'title' => 'Listed', 'field_values' => array( array( 'field_id' => DefaultTaskFields::PRIORITY, 'value' => array( '2' ) ) ) ) );
+
+		$this->assertResponse( 400, $updated, 'invalid_data' );
+		$this->assertSame( array( 'status' => array( 'This field takes a single value, not a list.' ) ), $this->json( $updated )['data']['errors'] );
+		$this->assertResponse( 400, $created, 'invalid_data' );
+		$this->assertSame( array( 'priority' => array( 'This field takes a single value, not a list.' ) ), $this->json( $created )['data']['errors'] );
+		$this->assertCount( 1, $this->make( TaskManagerService::class )->get_all_tasks() );
+
+		$response = $this->request( 'PUT', "/tasks/{$id}", array( 'field_values' => array( array( 'field_id' => DefaultTaskFields::ORDER, 'value' => array( '50', '51' ) ) ) ) );
+
+		$this->assertResponse( 200, $response );
+		$this->assertSame( array( '50', '51' ), $this->field_values( $id, DefaultTaskFields::ORDER ) );
+	}
+
 	public function test_a_refused_field_value_is_invalid_data_under_the_field_slug(): void {
 		$field_id = $this->add_on_field();
 		$id       = $this->create_task( 'Valid' );
