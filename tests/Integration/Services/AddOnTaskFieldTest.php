@@ -51,6 +51,54 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 		$this->assertNull( $this->raw_values( $this->service->get_task_with_fields( $task['id'] ) ) );
 	}
 
+	public function test_a_change_to_a_list_is_reported_with_both_values_as_lists(): void {
+		$task     = $this->service->create_task( 'Pack', '' );
+		$reported = array();
+		add_action(
+			'wpo_otd_task_updated',
+			static function ( $task_id, $task_data, $updated_fields ) use ( &$reported ) {
+				$reported[] = $updated_fields;
+			},
+			10,
+			3
+		);
+
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array( '5' ) ) ) );
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array( '5', '7' ) ) ) );
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array( '7', '5' ) ) ) );
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array( '7' ) ) ) );
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( array() ) ) );
+
+		$this->assertSame(
+			array(
+				array( 'helpers' => array( 'old_value' => array(), 'new_value' => array( '5' ) ) ),
+				array( 'helpers' => array( 'old_value' => array( '5' ), 'new_value' => array( '5', '7' ) ) ),
+				array(),
+				array( 'helpers' => array( 'old_value' => array( '7', '5' ), 'new_value' => array( '7' ) ) ),
+				array( 'helpers' => array( 'old_value' => array( '7' ), 'new_value' => array() ) ),
+			),
+			$reported,
+			'The same values in another order are no change.'
+		);
+	}
+
+	public function test_a_single_value_keeps_its_old_value_as_a_single_value(): void {
+		$task     = $this->service->create_task( 'Pack', '', array( $this->helpers( 'one' ) ) );
+		$reported = null;
+		add_action(
+			'wpo_otd_task_updated',
+			static function ( $task_id, $task_data, $updated_fields ) use ( &$reported ) {
+				$reported = $updated_fields;
+			},
+			10,
+			3
+		);
+
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( 'two' ) ) );
+
+		$this->assertSame( array( 'helpers' => array( 'old_value' => 'one', 'new_value' => 'two' ) ), $reported );
+	}
+
 	public function test_the_filter_gets_each_value_sent_and_its_result_is_stored(): void {
 		$calls = array();
 		add_filter(

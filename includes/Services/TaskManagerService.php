@@ -355,6 +355,9 @@ final class TaskManagerService {
 	 * Each value passes through the wpo_otd_task_set_field_value filter before anything is saved: when it refuses any,
 	 * nothing of the task changes.
 	 *
+	 * A change to a field sent as a list is reported with both values as lists: 'old_value' holds the stored values,
+	 * none when the field had none.
+	 *
 	 * A title or description sent is sanitized, then cut to what its column holds.
 	 *
 	 * @param int $task_id
@@ -447,14 +450,15 @@ final class TaskManagerService {
 				$field_slug                      = $fields[ $field_id ]->slug;
 				$field_values_array[ $field_id ] = $value;
 
-				$current_value = null;
+				// A list sent is reported against the stored values as a list, even one of a single value or none.
+				$current_value = is_array( $value ) ? array() : null;
 				if ( isset( $current_field_values[ $field_id ] ) ) {
 					$current_value = array_map(
 						static fn( $stored ) => $stored->value,
 						$current_field_values[ $field_id ]
 					);
 
-					if ( count( $current_value ) === 1 ) {
+					if ( ! is_array( $value ) && count( $current_value ) === 1 ) {
 						$current_value = $current_value[0];
 					}
 				}
