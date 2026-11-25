@@ -191,9 +191,12 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 		$this->assertSame( array( '1' ), $this->field_values( $task['id'], $this->field_id ) );
 	}
 
-	public function test_a_required_field_refuses_a_null_and_nothing_changes(): void {
-		$task   = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1' ) ) ) );
-		$status = $this->field_value( $task['id'], DefaultTaskFields::STATUS );
+	/**
+	 * @dataProvider empty_required_value_provider
+	 */
+	public function test_a_required_field_refuses_an_empty_value_and_nothing_changes( int $field_id, string $slug, mixed $value ): void {
+		$task     = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1' ) ) ) );
+		$required = $this->field_values( $task['id'], $field_id );
 
 		$refusal = $this->catch_refusal(
 			fn() => $this->service->update_task(
@@ -201,17 +204,38 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 				array(),
 				array(
 					array(
-						'field_id' => DefaultTaskFields::STATUS,
-						'value'    => null,
+						'field_id' => $field_id,
+						'value'    => $value,
 					),
 					$this->helpers( array( '2' ) ),
 				)
 			)
 		);
 
-		$this->assertSame( array( 'status' => array( 'This field is required and cannot be cleared.' ) ), $refusal->get_errors() );
-		$this->assertSame( $status, $this->field_value( $task['id'], DefaultTaskFields::STATUS ) );
+		$this->assertSame( array( $slug => array( 'This field is required and cannot be cleared.' ) ), $refusal->get_errors() );
+		$this->assertNotSame( array(), $required );
+		$this->assertSame( $required, $this->field_values( $task['id'], $field_id ) );
 		$this->assertSame( array( '1' ), $this->field_values( $task['id'], $this->field_id ) );
+	}
+
+	public function empty_required_value_provider(): array {
+		$cases = array();
+
+		foreach ( array( 'status' => DefaultTaskFields::STATUS, 'position' => DefaultTaskFields::POSITION ) as $slug => $field_id ) {
+			foreach (
+				array(
+					'null'                 => null,
+					'an empty string'      => '',
+					'an empty list'        => array(),
+					'a list of one empty'  => array( '' ),
+					'a list of empties'    => array( '', null ),
+				) as $label => $value
+			) {
+				$cases[ "{$slug}, {$label}" ] = array( $field_id, $slug, $value );
+			}
+		}
+
+		return $cases;
 	}
 
 	public function test_a_value_refused_on_create_saves_nothing(): void {

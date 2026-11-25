@@ -284,7 +284,7 @@ class TaskControllerTest extends RestTestCase {
 		$this->assertSame( array( '3' ), $this->field_values( $data['id'], $field_id ) );
 	}
 
-	public function test_a_null_sent_for_a_field_clears_it_and_a_required_field_refuses_it(): void {
+	public function test_a_null_sent_for_a_field_clears_it_and_a_required_field_refuses_any_empty_value(): void {
 		$field_id = $this->add_on_field();
 		$response = $this->request( 'POST', '/tasks', array( 'title' => 'Helped', 'field_values' => array( array( 'field_id' => $field_id, 'value' => array( '4', '2' ) ) ) ) );
 		$id       = $this->json( $response )['data']['id'];
@@ -294,11 +294,13 @@ class TaskControllerTest extends RestTestCase {
 		$this->assertResponse( 200, $response );
 		$this->assertSame( array(), $this->field_values( $id, $field_id ) );
 
-		$response = $this->request( 'PUT', "/tasks/{$id}", array( 'field_values' => array( array( 'field_id' => DefaultTaskFields::STATUS, 'value' => null ) ) ) );
+		foreach ( array( null, '', array(), array( '' ) ) as $empty ) {
+			$response = $this->request( 'PUT', "/tasks/{$id}", array( 'field_values' => array( array( 'field_id' => DefaultTaskFields::STATUS, 'value' => $empty ) ) ) );
 
-		$this->assertResponse( 400, $response, 'invalid_data' );
-		$this->assertSame( array( 'status' => array( 'This field is required and cannot be cleared.' ) ), $this->json( $response )['data']['errors'] );
-		$this->assertCount( 1, $this->field_values( $id, DefaultTaskFields::STATUS ) );
+			$this->assertResponse( 400, $response, 'invalid_data' );
+			$this->assertSame( array( 'status' => array( 'This field is required and cannot be cleared.' ) ), $this->json( $response )['data']['errors'] );
+			$this->assertCount( 1, $this->field_values( $id, DefaultTaskFields::STATUS ), wp_json_encode( $empty ) );
+		}
 	}
 
 	public function test_a_refused_field_value_is_invalid_data_under_the_field_slug(): void {

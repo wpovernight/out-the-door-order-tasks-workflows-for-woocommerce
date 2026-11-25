@@ -349,8 +349,8 @@ final class TaskManagerService {
 	 *
 	 * Each field value names its field by 'field_id'. A 'field_slug' sent with it is ignored: the change is reported
 	 * under the slug of the field it is saved to. A value for a field that does not exist is skipped, and so is an
-	 * entry without a value. A null value or an empty list clears the field, except that a required field refuses a
-	 * null. A list replaces all of the field's stored values, one per item, in its order. A field sent more than once
+	 * entry without a value. A null value or an empty list clears the field, except that a required field refuses
+	 * an empty value: null, an empty string, or a list holding nothing else. A list replaces all of the field's stored values, one per item, in its order. A field sent more than once
 	 * saves its last value, and only that value is compared with the stored one.
 	 *
 	 * Each value passes through the wpo_otd_task_set_field_value filter before anything is saved: when it refuses any,
@@ -408,7 +408,7 @@ final class TaskManagerService {
 			}
 
 			// A task cannot be without a required field, such as its status.
-			if ( null === $field_value['value'] && $fields[ $field_id ]->is_required ) {
+			if ( $fields[ $field_id ]->is_required && $this->is_empty_value( $field_value['value'] ) ) {
 				$errors[ $fields[ $field_id ]->slug ][] = 'This field is required and cannot be cleared.';
 
 				continue;
@@ -1680,6 +1680,22 @@ final class TaskManagerService {
 	}
 
 	/**
+	 * Whether a value sent for a field would leave it without a value: null, an empty string, or a list of nothing
+	 * else.
+	 *
+	 * @param mixed $value
+	 *
+	 * @return bool
+	 */
+	private function is_empty_value( mixed $value ): bool {
+		if ( is_array( $value ) ) {
+			return array() === array_filter( $value, fn( $item ): bool => ! $this->is_empty_value( $item ) || is_array( $item ) );
+		}
+
+		return null === $value || '' === $value;
+	}
+
+	/**
 	 * Turn a field value into the string the database would store, so values can be compared.
 	 *
 	 * @param mixed $value
@@ -1714,7 +1730,7 @@ final class TaskManagerService {
 		 * other result, such as a nested list or an object, is refused the same way.
 		 *
 		 * @param mixed     $value   The value as sent: null or an empty list clears the field, a field left out keeps its
-		 *                           values. A required field's null is refused before the filter runs.
+		 *                           values. A required field's empty value is refused before the filter runs.
 		 * @param TaskField $field   The field it is sent for.
 		 * @param int|null  $task_id The task being updated; null while it is created.
 		 */
