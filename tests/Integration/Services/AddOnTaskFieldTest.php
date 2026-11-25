@@ -149,6 +149,71 @@ class AddOnTaskFieldTest extends IntegrationTestCase {
 		$this->assertSame( array(), $this->field_values( $task['id'], $this->field_id ) );
 	}
 
+	public function test_a_null_sent_on_update_clears_the_field_through_the_filter_and_is_reported(): void {
+		$task     = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1', '2' ) ), $this->order( '50' ) ) );
+		$filtered = array();
+		$reported = array();
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static function ( $value, $field ) use ( &$filtered ) {
+				$filtered[ $field->slug ] = $value;
+
+				return $value;
+			},
+			10,
+			2
+		);
+		add_action(
+			'wpo_otd_task_updated',
+			static function ( $task_id, $task_data, $updated_fields ) use ( &$reported ) {
+				$reported[] = $updated_fields;
+			},
+			10,
+			3
+		);
+
+		$this->service->update_task( $task['id'], array(), array( $this->helpers( null ) ) );
+
+		$this->assertSame( array( 'helpers' => null ), $filtered, 'The filter gets the null.' );
+		$this->assertSame( array(), $this->field_values( $task['id'], $this->field_id ) );
+		$this->assertSame( '50', $this->field_value( $task['id'], DefaultTaskFields::ORDER ), 'A field left out keeps its value.' );
+		$this->assertSame(
+			array( array( 'helpers' => array( 'old_value' => array( '1', '2' ), 'new_value' => null ) ) ),
+			$reported
+		);
+	}
+
+	public function test_an_entry_without_a_value_changes_nothing(): void {
+		$task = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1' ) ) ) );
+
+		$this->service->update_task( $task['id'], array(), array( array( 'field_id' => $this->field_id ) ) );
+
+		$this->assertSame( array( '1' ), $this->field_values( $task['id'], $this->field_id ) );
+	}
+
+	public function test_a_required_field_refuses_a_null_and_nothing_changes(): void {
+		$task   = $this->service->create_task( 'Pack', '', array( $this->helpers( array( '1' ) ) ) );
+		$status = $this->field_value( $task['id'], DefaultTaskFields::STATUS );
+
+		$refusal = $this->catch_refusal(
+			fn() => $this->service->update_task(
+				$task['id'],
+				array(),
+				array(
+					array(
+						'field_id' => DefaultTaskFields::STATUS,
+						'value'    => null,
+					),
+					$this->helpers( array( '2' ) ),
+				)
+			)
+		);
+
+		$this->assertSame( array( 'status' => array( 'This field is required and cannot be cleared.' ) ), $refusal->get_errors() );
+		$this->assertSame( $status, $this->field_value( $task['id'], DefaultTaskFields::STATUS ) );
+		$this->assertSame( array( '1' ), $this->field_values( $task['id'], $this->field_id ) );
+	}
+
 	public function test_a_value_refused_on_create_saves_nothing(): void {
 		$this->refuse_helpers();
 		$announced = false;

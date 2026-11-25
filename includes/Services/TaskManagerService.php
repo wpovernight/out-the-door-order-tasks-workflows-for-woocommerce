@@ -348,9 +348,10 @@ final class TaskManagerService {
 	 * changed: the exception means the update was partly saved, and wpo_otd_task_updated does not fire.
 	 *
 	 * Each field value names its field by 'field_id'. A 'field_slug' sent with it is ignored: the change is reported
-	 * under the slug of the field it is saved to. A value for a field that does not exist is skipped, and so is a null
-	 * value; an empty list clears the field. A list replaces all of the field's stored values, one per item, in its
-	 * order. A field sent more than once saves its last value, and only that value is compared with the stored one.
+	 * under the slug of the field it is saved to. A value for a field that does not exist is skipped, and so is an
+	 * entry without a value. A null value or an empty list clears the field, except that a required field refuses a
+	 * null. A list replaces all of the field's stored values, one per item, in its order. A field sent more than once
+	 * saves its last value, and only that value is compared with the stored one.
 	 *
 	 * Each value passes through the wpo_otd_task_set_field_value filter before anything is saved: when it refuses any,
 	 * nothing of the task changes.
@@ -397,12 +398,19 @@ final class TaskManagerService {
 		$errors  = array();
 
 		foreach ( $field_values ?? array() as $field_value ) {
-			if ( ! isset( $field_value['field_id'], $field_value['value'] ) ) {
+			if ( ! is_array( $field_value ) || ! isset( $field_value['field_id'] ) || ! array_key_exists( 'value', $field_value ) ) {
 				continue;
 			}
 
 			$field_id = (int) $field_value['field_id'];
 			if ( ! isset( $fields[ $field_id ] ) ) {
+				continue;
+			}
+
+			// A task cannot be without a required field, such as its status.
+			if ( null === $field_value['value'] && $fields[ $field_id ]->is_required ) {
+				$errors[ $fields[ $field_id ]->slug ][] = 'This field is required and cannot be cleared.';
+
 				continue;
 			}
 
@@ -1705,7 +1713,8 @@ final class TaskManagerService {
 		 * is saved, and its messages are reported under the field's slug, as the REST API's "invalid_data" errors. Any
 		 * other result, such as a nested list or an object, is refused the same way.
 		 *
-		 * @param mixed     $value   The value as sent.
+		 * @param mixed     $value   The value as sent: null or an empty list clears the field, a field left out keeps its
+		 *                           values. A required field's null is refused before the filter runs.
 		 * @param TaskField $field   The field it is sent for.
 		 * @param int|null  $task_id The task being updated; null while it is created.
 		 */
