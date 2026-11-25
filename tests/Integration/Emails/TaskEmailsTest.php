@@ -224,28 +224,31 @@ class TaskEmailsTest extends IntegrationTestCase {
 		$field_id = (int) $this->tasks->create_field( array( 'label' => 'Helpers', 'slug' => 'helpers', 'type' => 'text' ) );
 		$id       = $this->create_task( 'Helped' );
 
+		// Core's details template has no formatter for a field it does not define: the select formatter prints the
+		// first raw value, which is enough here.
+		add_filter(
+			'wpo_otd_email_task_updated_field_types',
+			static function ( $types ) {
+				$types['select'][] = 'helpers';
+
+				return $types;
+			}
+		);
+
 		// Rebuilt with the settings above.
 		$instance = new ReflectionProperty( \WC_Emails::class, 'instance' );
 		$instance->setValue( null, null );
 
-		// The email is going out once it asks for its recipients; none, so the test stops before it is rendered.
-		$emailed = array();
-		add_filter(
-			'wpo_otd_email_recipients',
-			static function ( $recipients, $task ) use ( &$emailed ) {
-				$emailed[] = $task['title'];
-
-				return array();
-			},
-			10,
-			2
-		);
-
 		$this->tasks->update_task( $id, array( 'title' => 'Helped again' ), array() );
-		$this->assertSame( array(), $emailed, 'Only the add-on field is monitored.' );
+		$this->assertSame( array(), $this->sent(), 'Only the add-on field is monitored.' );
 
 		$this->tasks->update_task( $id, array(), array( array( 'field_id' => $field_id, 'value' => array( '4', '2' ) ) ) );
-		$this->assertSame( array( 'Helped again' ), $emailed );
+
+		$mails = $this->sent();
+		$this->assertCount( 1, $mails );
+		$this->assertSame( '[Test Blog] Task Updated: Helped again', $mails[0]['subject'] );
+		$this->assertSame( array( 'ops@example.org' ), $this->addresses( $mails[0] ) );
+		$this->assertMatchesRegularExpression( '#Helpers:</strong>\s*4\s*</td>#', $mails[0]['body'] );
 	}
 
 	public function test_a_move_to_another_status_sends_the_current_task(): void {
