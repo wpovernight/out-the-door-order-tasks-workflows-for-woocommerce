@@ -74,7 +74,8 @@ final class TaskManagerService {
 		}
 
 		$all_fields = $this->get_all_fields();
-		$all_values = $this->task_field_value_repository->get();
+		// By ID, so a field's values come back in the order they were saved.
+		$all_values = $this->task_field_value_repository->order_by( 'id' )->get();
 
 		$values_by_task_and_field = array();
 		foreach ( $all_values as $value ) {
@@ -917,14 +918,15 @@ final class TaskManagerService {
 	 *  ================================ */
 
 	/**
-	 * Get field values for a specific task, grouped by field ID: each field holds the list of its stored values.
+	 * Get field values for a specific task, grouped by field ID: each field holds the list of its stored values, in
+	 * the order they were saved.
 	 *
 	 * @param int $task_id
 	 *
 	 * @return array<int, TaskFieldValue[]>
 	 */
 	public function get_field_values_for_task( int $task_id ): array {
-		$values  = $this->task_field_value_repository->find_all_by( 'task_id', $task_id );
+		$values  = $this->task_field_value_repository->where( 'task_id', $task_id )->order_by( 'id' )->get();
 		$grouped = array();
 
 		foreach ( $values as $value ) {
