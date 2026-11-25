@@ -127,7 +127,7 @@ class EmailServiceTest extends TestCase {
 
 		Filters\expectApplied( 'wpo_otd_email_task_updated_field_value' )
 			->once()
-			->with( 'first', 'notes', $field )
+			->with( 'first', 'notes', $field, array( 'first', 'second' ) )
 			->andReturn( 'filtered' );
 
 		$this->assertSame( 'filtered', $this->service->format_by_field_type( 'notes', array( 'first', 'second' ), $field ) );
@@ -136,6 +136,114 @@ class EmailServiceTest extends TestCase {
 	public function test_other_fields_without_a_value_are_null(): void {
 		$this->assertNull( $this->service->format_by_field_type( 'notes', null, array() ) );
 		$this->assertSame( '12', $this->service->format_by_field_type( 'notes', 12, array() ) );
+	}
+
+	public function test_a_stored_value_of_another_field_uses_its_raw_part(): void {
+		$value = array( 'raw' => '4', 'resolved' => null );
+		$field = array( 'slug' => 'helpers' );
+
+		Filters\expectApplied( 'wpo_otd_email_task_updated_field_value' )
+			->once()
+			->with( '4', 'helpers', $field, $value )
+			->andReturnFirstArg();
+
+		$this->assertSame( '4', $this->service->format_by_field_type( 'helpers', $value, $field ) );
+	}
+
+	public function test_every_value_of_a_field_is_formatted_in_order(): void {
+		$field = array(
+			'slug'   => 'helpers',
+			'values' => array(
+				array( 'raw' => '4', 'resolved' => null ),
+				array( 'raw' => '2', 'resolved' => null ),
+				array( 'raw' => '9', 'resolved' => null ),
+			),
+		);
+
+		$this->assertSame( '4, 2, 9', $this->service->format_field_values( $field ) );
+	}
+
+	public function test_a_value_the_filter_empties_is_left_out(): void {
+		$field = array(
+			'slug'   => 'helpers',
+			'values' => array(
+				array( 'raw' => '4', 'resolved' => array( 'name' => 'Ann' ) ),
+				array( 'raw' => '5', 'resolved' => null ),
+				array( 'raw' => '6', 'resolved' => array( 'name' => 'Bob' ) ),
+			),
+		);
+
+		Filters\expectApplied( 'wpo_otd_email_task_updated_field_value' )->times( 3 )->andReturnUsing(
+			static fn( $value, $slug, $object, $stored ) => $stored['resolved']['name'] ?? null
+		);
+
+		$this->assertSame( 'Ann, Bob', $this->service->format_field_values( $field ) );
+	}
+
+	/**
+	 * @dataProvider empty_values_provider
+	 */
+	public function test_a_field_without_a_value_left_is_null( $values ): void {
+		$this->assertNull( $this->service->format_field_values( array( 'slug' => 'helpers', 'values' => $values ) ) );
+	}
+
+	public function empty_values_provider(): array {
+		return array(
+			'no values'         => array( null ),
+			'empty list'        => array( array() ),
+			'only empty values' => array( array( array( 'raw' => '', 'resolved' => null ), array( 'raw' => null, 'resolved' => null ) ) ),
+		);
+	}
+
+	/**
+	 * @dataProvider single_value_provider
+	 */
+	public function test_a_single_value_prints_as_before( array $field, string $expected ): void {
+		$this->assertSame( $expected, $this->service->format_by_field_type( $field['slug'], $field['values'][0], $field ) );
+		$this->assertSame( $expected, $this->service->format_field_values( $field ) );
+	}
+
+	public function single_value_provider(): array {
+		return array(
+			'status'   => array(
+				array(
+					'slug'    => 'status',
+					'options' => array( array( 'id' => 3, 'label' => 'Done' ) ),
+					'values'  => array( array( 'raw' => 3, 'resolved' => array( 'label' => 'Done' ) ) ),
+				),
+				'Done',
+			),
+			'due date' => array(
+				array(
+					'slug'   => 'due_date',
+					'values' => array( array( 'raw' => '2025-03-04 10:00:00', 'resolved' => '2025-03-04T10:00:00+00:00' ) ),
+				),
+				'2025-03-04',
+			),
+			'creator'  => array(
+				array(
+					'slug'   => 'creator',
+					'values' => array( array( 'raw' => 7.0, 'resolved' => array( 'display_name' => 'Jane Doe' ) ) ),
+				),
+				'Jane Doe',
+			),
+			'order'    => array(
+				array(
+					'slug'   => 'order',
+					'values' => array( array( 'raw' => 42.0, 'resolved' => array( 'id' => 42 ) ) ),
+				),
+				'42',
+			),
+		);
+	}
+
+	public function test_every_order_of_a_task_is_printed(): void {
+		$field = array(
+			'slug'   => 'order',
+			'values' => array( array( 'raw' => 42.0, 'resolved' => null ), array( 'raw' => 43.0, 'resolved' => null ) ),
+		);
+
+		$this->assertSame( '42, 43', $this->service->format_field_values( $field ) );
 	}
 
 	public function test_the_field_type_map_can_be_filtered(): void {

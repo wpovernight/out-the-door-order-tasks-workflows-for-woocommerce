@@ -54,7 +54,7 @@ defined( 'ABSPATH' ) || exit;
 					continue;
 				}
 
-				$wpo_otd_value = $email_service->format_by_field_type( $wpo_otd_field['slug'], $wpo_otd_field['values'][0], $wpo_otd_field );
+				$wpo_otd_value = $email_service->format_field_values( $wpo_otd_field );
 				if ( empty( $wpo_otd_value ) ) {
 					continue;
 				}

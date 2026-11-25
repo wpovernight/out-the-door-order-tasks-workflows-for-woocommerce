@@ -34,7 +34,7 @@ if ( ! empty( $task_data['fields'] ) ) {
 		if ( empty( $wpo_otd_field['values'] ) || 'position' === $wpo_otd_field['slug'] ) {
 			continue;
 		}
-		$wpo_otd_value = $email_service->format_by_field_type( $wpo_otd_field['slug'], $wpo_otd_field['values'][0], $wpo_otd_field );
+		$wpo_otd_value = $email_service->format_field_values( $wpo_otd_field );
 		if ( ! empty( $wpo_otd_value ) ) {
 			echo esc_html( $wpo_otd_field['label'] ) . ': ' . esc_html( $wpo_otd_value ) . "\n";
 		}

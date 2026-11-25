@@ -224,17 +224,6 @@ class TaskEmailsTest extends IntegrationTestCase {
 		$field_id = (int) $this->tasks->create_field( array( 'label' => 'Helpers', 'slug' => 'helpers', 'type' => 'text' ) );
 		$id       = $this->create_task( 'Helped' );
 
-		// Core's details template has no formatter for a field it does not define: the select formatter prints the
-		// first raw value, which is enough here.
-		add_filter(
-			'wpo_otd_email_task_updated_field_types',
-			static function ( $types ) {
-				$types['select'][] = 'helpers';
-
-				return $types;
-			}
-		);
-
 		// Rebuilt with the settings above.
 		$instance = new ReflectionProperty( \WC_Emails::class, 'instance' );
 		$instance->setValue( null, null );
@@ -248,7 +237,56 @@ class TaskEmailsTest extends IntegrationTestCase {
 		$this->assertCount( 1, $mails );
 		$this->assertSame( '[Test Blog] Task Updated: Helped again', $mails[0]['subject'] );
 		$this->assertSame( array( 'ops@example.org' ), $this->addresses( $mails[0] ) );
-		$this->assertMatchesRegularExpression( '#Helpers:</strong>\s*4\s*</td>#', $mails[0]['body'] );
+		$this->assertMatchesRegularExpression( '#Helpers:</strong>\s*4, 2\s*</td>#', $mails[0]['body'] );
+	}
+
+	public function test_every_value_of_a_field_is_listed_and_single_values_print_as_before(): void {
+		$this->enable( 'wpo_otd_task_created', array( 'recipient' => 'ops@example.org' ) );
+		( new ReflectionProperty( \WC_Emails::class, 'instance' ) )->setValue( null, null );
+		$first  = $this->create_order()->get_id();
+		$second = $this->create_order()->get_id();
+		$this->tasks->create_task(
+			'Two orders',
+			'',
+			array(
+				array(
+					'field_id'   => DefaultTaskFields::STATUS,
+					'field_slug' => 'status',
+					'value'      => $this->status_option_id( 'in_progress' ),
+				),
+				array(
+					'field_id'   => DefaultTaskFields::ORDER,
+					'field_slug' => 'order',
+					'value'      => array( $first, $second ),
+				),
+				array(
+					'field_id'   => DefaultTaskFields::DUE_DATE,
+					'field_slug' => 'due_date',
+					'value'      => '2025-03-04 10:00:00',
+				),
+			)
+		);
+
+		$body = $this->sent()[0]['body'];
+		$this->assertMatchesRegularExpression( "#Order:</strong>\\s*{$first}, {$second}\\s*</td>#", $body );
+		$this->assertMatchesRegularExpression( '#Status:</strong>\s*In progress\s*</td>#', $body );
+		$this->assertMatchesRegularExpression(
+			'#Due Date:</strong>\s*' . preg_quote( date_i18n( get_option( 'date_format' ), strtotime( '2025-03-04 10:00:00' ) ), '#' ) . '\s*</td>#',
+			$body
+		);
+	}
+
+	public function test_every_value_of_a_field_is_listed_in_plain_text(): void {
+		$this->enable( 'wpo_otd_task_created', array( 'recipient' => 'ops@example.org', 'email_type' => 'plain' ) );
+		( new ReflectionProperty( \WC_Emails::class, 'instance' ) )->setValue( null, null );
+		$this->tasks->create_field( array( 'label' => 'Helpers', 'slug' => 'helpers', 'type' => 'text' ) );
+		$field_id = (int) $this->tasks->create_field( array( 'label' => 'Packers', 'slug' => 'packers', 'type' => 'text' ) );
+
+		$this->tasks->create_task( 'Plain list', '', array( array( 'field_id' => $field_id, 'value' => array( 'Ann', 'Bob' ) ) ) );
+
+		$body = $this->sent()[0]['body'];
+		$this->assertMatchesRegularExpression( '/^Packers: Ann, Bob\r?$/m', $body );
+		$this->assertStringNotContainsString( 'Helpers:', $body, 'A field without a value is left out.' );
 	}
 
 	public function test_a_move_to_another_status_sends_the_current_task(): void {

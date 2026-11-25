@@ -93,6 +93,28 @@ final class EmailService {
 	}
 
 	/**
+	 * Every value of a task field, each formatted by format_by_field_type() and joined by commas in their saved order.
+	 * A value that formats to nothing is left out.
+	 *
+	 * @param array $field A task field with its "slug" and its "values" (null when it has none).
+	 *
+	 * @return string|null Null when no value is left.
+	 */
+	public function format_field_values( array $field ): ?string {
+		$formatted = array();
+
+		foreach ( (array) ( $field['values'] ?? array() ) as $value ) {
+			$text = $this->format_by_field_type( (string) ( $field['slug'] ?? '' ), $value, $field );
+
+			if ( null !== $text && '' !== $text ) {
+				$formatted[] = $text;
+			}
+		}
+
+		return $formatted ? implode( ', ', $formatted ) : null;
+	}
+
+	/**
 	 * Format field value based on field type.
 	 *
 	 * @param string                $field_slug
@@ -139,16 +161,29 @@ final class EmailService {
 			return $this->format_number_field( $field_value );
 		}
 
-		$value = is_array( $field_value ) && ! empty( $field_value ) ? $field_value[0] : $field_value;
+		if ( is_array( $field_value ) && array_key_exists( 'raw', $field_value ) ) {
+			// One stored value, with its "raw" and "resolved" parts.
+			$value = $field_value['raw'];
+		} else {
+			$value = is_array( $field_value ) && ! empty( $field_value ) ? $field_value[0] : $field_value;
+		}
 
 		/**
-		 * Allow custom formatting for other field types via filter.
+		 * Allow custom formatting for other field types via filter. Null or an empty string leaves the value out.
 		 *
-		 * @param string|null $value        The formatted value (default: unformatted).
-		 * @param string      $field_slug   The field slug.
-		 * @param array       $field_object The complete field object.
+		 * @param string|null           $value        The formatted value (default: the raw value).
+		 * @param string                $field_slug   The field slug.
+		 * @param array                 $field_object The complete field object.
+		 * @param array|string|int|null $field_value  The value as given; in the task emails, one of the field's values
+		 *                                            with its "raw" and "resolved" parts.
 		 */
-		$value = apply_filters( 'wpo_otd_email_task_updated_field_value', $value, $field_slug, $field_object );
+		$value = apply_filters(
+			'wpo_otd_email_task_updated_field_value',
+			$value,
+			$field_slug,
+			$field_object,
+			$field_value
+		);
 
 		return ! is_null( $value ) ? (string) $value : null;
 	}
