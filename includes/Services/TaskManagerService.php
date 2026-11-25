@@ -660,6 +660,50 @@ final class TaskManagerService {
 	}
 
 	/**
+	 * Remove one value of a field from every task that holds it, such as the ID of a user who no longer exists. Every
+	 * field with that slug is cleaned. A cleanup, not a task edit: no hook fires and no task's updated time changes.
+	 *
+	 * @param string $field_slug
+	 * @param string $value      Compared as stored.
+	 *
+	 * @return int[]|null The IDs of the tasks that held the value, each once; empty when no field has that slug. Null
+	 *                    when the database failed, which is logged; values already removed from an earlier field of
+	 *                    that slug then stay removed.
+	 * @throws \Throwable When the database throws.
+	 */
+	public function remove_field_value_everywhere( string $field_slug, string $value ): ?array {
+		$fields = $this->task_field_repository->where( 'slug', $field_slug )->order_by( 'id' )->get();
+
+		if ( empty( $fields ) && '' !== $this->task_field_repository->get_last_db_error() ) {
+			Logger::error(
+				"Could not read the task field \"{$field_slug}\" to remove a value from its tasks. Database error: "
+					. $this->task_field_repository->get_last_db_error()
+			);
+
+			return null;
+		}
+
+		$task_ids = array();
+
+		foreach ( $fields as $field ) {
+			$removed = $this->task_field_value_repository->delete_value_of_field( $field->id, $value );
+
+			if ( false === $removed ) {
+				Logger::error(
+					"Could not remove a value of the task field \"{$field_slug}\" from its tasks. Database error: "
+						. $this->task_field_value_repository->get_last_db_error()
+				);
+
+				return null;
+			}
+
+			array_push( $task_ids, ...$removed );
+		}
+
+		return array_values( array_unique( $task_ids ) );
+	}
+
+	/**
 	 * Get all Task Fields.
 	 *
 	 * @param string $index_by

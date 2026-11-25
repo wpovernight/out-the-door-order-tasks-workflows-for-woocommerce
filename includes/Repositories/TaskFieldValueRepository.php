@@ -44,6 +44,48 @@ class TaskFieldValueRepository extends BaseRepository {
 	}
 
 	/**
+	 * Delete one value of a field from every task that holds it, in one transaction: the rows are read with a lock,
+	 * so the IDs returned are those of the tasks whose rows were deleted.
+	 *
+	 * @param int    $field_id
+	 * @param string $value    Compared as stored.
+	 *
+	 * @return int[]|false The IDs of the tasks that held the value, each once; false when the database failed.
+	 * @throws \Throwable
+	 */
+	public function delete_value_of_field( int $field_id, string $value ): array|false {
+		return $this->transaction(
+			function () use ( $field_id, $value ) {
+				$rows = $this->select( array( 'task_id' ) )
+					->where( 'field_id', $field_id )
+					->where( 'value', $value )
+					->lock_for_update()
+					->get( true );
+
+				if ( '' !== $this->get_last_db_error() ) {
+					return false;
+				}
+
+				if ( empty( $rows ) ) {
+					return array();
+				}
+
+				$deleted = $this->where( 'field_id', $field_id )
+					->where( 'value', $value )
+					->delete_raw();
+
+				if ( false === $deleted ) {
+					return false;
+				}
+
+				return array_values(
+					array_unique( array_map( static fn( array $row ): int => (int) $row['task_id'], $rows ) )
+				);
+			}
+		);
+	}
+
+	/**
 	 * Update multiple field values for a task.
 	 * Deletes existing values and inserts new ones in a transaction.
 	 *
