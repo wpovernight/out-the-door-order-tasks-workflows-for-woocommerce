@@ -724,7 +724,13 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 			className={`wpo-otd-task-form ${isSubmitting ? 'submitting' : ''}`}
 		>
 			<fieldset disabled={isSubmitting || readOnly}>
-				<div className="field-group">
+				<div
+					className={
+						addonFields.length > 0
+							? 'field-group wpo-otd-task-form-with-addons'
+							: 'field-group'
+					}
+				>
 					<div>
 						<label htmlFor="status">
 							{__(
@@ -761,13 +767,11 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							onClear={handleFormChange}
 						/>
 					</div>
-					{0 === addonFields.length && <div>{dueField}</div>}
-				</div>
-				{addonFields.length > 0 && (
-					// With add-on fields, Due opens a row of its own and they
-					// sit next to it.
-					<div className="field-group wpo-otd-task-form-due-row">
-						<div>{dueField}</div>
+					<div className="wpo-otd-task-form-due">{dueField}</div>
+					{addonFields.length > 0 && (
+						// After Due, so Due keeps its place, and what was typed
+						// in it, when add-on fields show up later. The styles
+						// wrap Due and these onto a line of their own.
 						<div className="wpo-otd-task-form-addon-fields">
 							{addonFields.map((addon) => (
 								<div
@@ -780,8 +784,8 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 								</div>
 							))}
 						</div>
-					</div>
-				)}
+					)}
+				</div>
 				<div className="field-group">
 					<div>
 						<label htmlFor="title">

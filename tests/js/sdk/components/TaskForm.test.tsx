@@ -1,5 +1,5 @@
 import React from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { addFilter } from '@wordpress/hooks';
 import { envelope, mockFetch, ok, renderWithProviders } from '@otd-test-utils';
 import type { FetchMock, MockAnswer } from '@otd-test-utils';
@@ -759,7 +759,8 @@ const sentFieldValues = (mock: FetchMock, method: string) => {
 		.field_values;
 };
 
-const dueRow = () => document.querySelector('.wpo-otd-task-form-due-row');
+/** The first row, when it holds add-on fields after Due. */
+const addonRow = () => document.querySelector('.wpo-otd-task-form-with-addons');
 
 describe('TaskForm add-on fields', () => {
 	let consoleError: jest.SpyInstance;
@@ -773,7 +774,7 @@ describe('TaskForm add-on fields', () => {
 	it('keeps the form as it was when no add-on draws a field', async () => {
 		await renderAddonForm();
 
-		expect(dueRow()).not.toBeInTheDocument();
+		expect(addonRow()).not.toBeInTheDocument();
 		const firstRow = screen
 			.getByLabelText('Status')
 			.closest('.field-group');
@@ -808,26 +809,26 @@ describe('TaskForm add-on fields', () => {
 		expect(args.mode).toBe('add');
 	});
 
-	it('puts Due on a row of its own with the add-on field next to it', async () => {
+	it('puts the add-on field right after Due, the row wrapping them onto a line of their own', async () => {
 		addAssigneeFilter();
 
 		await renderAddonForm();
 
-		const row = dueRow();
-		expect(row).toContainElement(screen.getByLabelText('Due Date'));
-		expect(row).toContainElement(screen.getByTestId('assignee-field'));
+		const row = addonRow();
+		const firstRow = screen
+			.getByLabelText('Status')
+			.closest('.field-group');
+		expect(row).toBe(firstRow);
+		const due = screen
+			.getByLabelText('Due Date')
+			.closest('.wpo-otd-task-form-due')!;
+		expect(due.parentElement).toBe(row);
 		const cell = screen.getByTestId('assignee-field').parentElement!;
 		expect(cell).toHaveClass('wpo-otd-task-form-addon-field');
 		expect(cell.parentElement).toHaveClass(
 			'wpo-otd-task-form-addon-fields'
 		);
-		expect(cell.parentElement!.parentElement).toBe(row);
-		const firstRow = screen
-			.getByLabelText('Status')
-			.closest('.field-group');
-		expect(firstRow).not.toContainElement(
-			screen.getByLabelText('Due Date')
-		);
+		expect(due.nextElementSibling).toBe(cell.parentElement);
 	});
 
 	it('sends the value an add-on set, a list as a list, with a new task', async () => {
@@ -869,7 +870,7 @@ describe('TaskForm add-on fields', () => {
 		addFilter(FIELD_HOOK, 'otd-test', () => ({ label: 'Assigned to' }));
 		const { user, mock } = await renderAddonForm();
 
-		expect(dueRow()).not.toBeInTheDocument();
+		expect(addonRow()).not.toBeInTheDocument();
 		await user.type(screen.getByLabelText('Title'), 'Pack');
 		await user.click(screen.getByRole('button', { name: 'Create Task' }));
 
@@ -882,7 +883,7 @@ describe('TaskForm add-on fields', () => {
 		});
 		const { user, mock } = await renderAddonForm();
 
-		expect(dueRow()).not.toBeInTheDocument();
+		expect(addonRow()).not.toBeInTheDocument();
 		await user.type(screen.getByLabelText('Title'), 'Pack');
 		await user.click(screen.getByRole('button', { name: 'Create Task' }));
 
@@ -957,7 +958,7 @@ describe('TaskForm add-on fields in settings mode', () => {
 		expect(args.task).toBeUndefined();
 		expect(args.values).toEqual([]);
 		expect(args.value).toEqual([9]);
-		expect(dueRow()).toContainElement(screen.getByLabelText('Due in'));
+		expect(addonRow()).toContainElement(screen.getByLabelText('Due in'));
 
 		await user.click(screen.getByRole('button', { name: 'Assign one' }));
 		await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -1010,6 +1011,57 @@ describe('TaskForm add-on fields in settings mode', () => {
 		});
 	});
 
+	it('keeps a Due in typed before the task fields arrive, when an add-on field shows up', async () => {
+		addAssigneeFilter();
+		mockFetch({
+			'GET /tasks/fields': withAddon,
+			'GET /tasks/fields/status/options': ok(
+				envelope([option(1, 'To do', 11)])
+			),
+			'GET /tasks/fields/priority/options': ok(
+				envelope([option(2, 'Low', 21)])
+			),
+		});
+		// The task fields answer only once the test lets them.
+		const answer = global.fetch;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		global.fetch = jest.fn(
+			async (input: RequestInfo | URL, init?: RequestInit) => {
+				if (String(input).split('?')[0].endsWith('/tasks/fields')) {
+					await held;
+				}
+				return answer(input, init);
+			}
+		) as typeof fetch;
+		const onSave = jest.fn();
+		const { user } = renderWithProviders(
+			<SidebarModalProvider>
+				<OpenSettings
+					value={{ title: 'Pack', dueInDays: 1 }}
+					onSave={onSave}
+				/>
+			</SidebarModalProvider>
+		);
+		await user.click(screen.getByRole('button', { name: 'Open' }));
+		await screen.findByLabelText('Title');
+
+		const dueIn = screen.getByLabelText('Due in');
+		await user.clear(dueIn);
+		await user.type(dueIn, '7');
+		expect(screen.queryByTestId('assignee-field')).not.toBeInTheDocument();
+		await act(async () => release());
+		await screen.findByTestId('assignee-field');
+
+		expect(screen.getByLabelText('Due in')).toBe(dueIn);
+		expect(dueIn).toHaveValue(7);
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(onSave).toHaveBeenCalledWith({ title: 'Pack', dueInDays: 7 });
+	});
+
 	it('opens and saves without add-on fields when the task fields fail to load', async () => {
 		const consoleError = jest
 			.spyOn(console, 'error')
@@ -1029,7 +1081,7 @@ describe('TaskForm add-on fields in settings mode', () => {
 			)
 		);
 		expect(filter).not.toHaveBeenCalled();
-		expect(dueRow()).not.toBeInTheDocument();
+		expect(addonRow()).not.toBeInTheDocument();
 		await user.click(screen.getByRole('button', { name: 'Save' }));
 
 		expect(onSave).toHaveBeenCalledWith({ title: 'Pack' });

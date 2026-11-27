@@ -150,13 +150,25 @@
     gap: 5px;
 }
 
-/* With add-on fields, Due takes one of three columns and they share the other two. */
-.wpo-otd-task-form .wpo-otd-task-form-due-row > * {
-    flex: 1 1 0;
+/*
+ * With add-on fields, the first row wraps: Status and Priority share its first line, then Due takes one of three
+ * columns on the next and the add-on fields share the other two. The lines are spaced like the form's rows.
+ */
+.wpo-otd-task-form .field-group.wpo-otd-task-form-with-addons {
+    flex-wrap: wrap;
+    row-gap: 2.5em;
+}
+
+.wpo-otd-task-form .wpo-otd-task-form-with-addons > * {
+    flex: 1 1 calc(50% - 0.25em);
     min-width: 0;
 }
 
-.wpo-otd-task-form .wpo-otd-task-form-due-row > .wpo-otd-task-form-addon-fields {
+.wpo-otd-task-form .wpo-otd-task-form-with-addons > .wpo-otd-task-form-due {
+    flex: 1 1 0;
+}
+
+.wpo-otd-task-form .wpo-otd-task-form-with-addons > .wpo-otd-task-form-addon-fields {
     flex: 2 1 0;
     flex-direction: row;
     gap: 0.5em;
