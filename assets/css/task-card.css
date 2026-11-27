@@ -154,6 +154,13 @@
     align-items: center;
 }
 
+/* What an add-on shows after the tags: on the tags' line, or wrapped to its own. */
+.task-card ul.task-card-tags > .task-card-tags-extra {
+    display: flex;
+    align-items: center;
+    margin: 0;
+}
+
 .task-card span.task-card-due-date {
     color: var(--wpo-otd-text-gray);
     display: flex;

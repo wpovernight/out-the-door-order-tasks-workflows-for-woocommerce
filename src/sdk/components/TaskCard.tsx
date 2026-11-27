@@ -1,17 +1,40 @@
 import React from 'react';
-import { isFieldOption, Task } from '@sdk/types/task';
+import { FieldValue, isFieldOption, Task } from '@sdk/types/task';
 import { getColorStyle } from '@sdk/utils/colorUtils';
 import { truncateText } from '@sdk/utils/textUtils';
 import { TaskActionMenu } from '@sdk/components/TaskActionMenu';
-import {
-	getFieldObjectValue,
-	getTaskDateField,
-} from '@sdk/utils/fieldUtils';
+import { getFieldObjectValue, getTaskDateField } from '@sdk/utils/fieldUtils';
 import { __ } from '@wordpress/i18n';
 import { useTasks } from '@sdk/context/TaskContext';
 import { useConfirm } from '@sdk/context/DialogContext';
 import { createInterpolateElement } from '@wordpress/element';
 import { useStatusRoles } from '@sdk/context/StatusRoleContext';
+import {
+	ExtensionBoundary,
+	runSlotFilter,
+} from '@sdk/components/ExtensionSlot';
+
+/**
+ * What an add-on's filter for the space after a task card's tags is given.
+ */
+export interface TaskCardAfterTagsArgs {
+	task: Task;
+	/** The task's values, raw and resolved, by field slug. */
+	values: Record<string, FieldValue[]>;
+}
+
+/**
+ * The task's values, raw and resolved, by field slug.
+ *
+ * @param task The task.
+ */
+const valuesBySlug = (task: Task): Record<string, FieldValue[]> => {
+	const values: Record<string, FieldValue[]> = {};
+	for (const field of task.fields ?? []) {
+		values[field.slug] = field.values ?? [];
+	}
+	return values;
+};
 
 type HeadingLevel = 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
 type TagsPosition = 'none' | 'top' | 'bottom';
@@ -106,6 +129,16 @@ export const TaskCard: React.FC<TaskCardProps> = ({
 	const HeadingTag = headingLevel;
 
 	const renderTags = () => {
+		// Add-ons may show more after the tags, such as who the task is for.
+		const afterTagsArgs: TaskCardAfterTagsArgs = {
+			task,
+			values: valuesBySlug(task),
+		};
+		const afterTags = runSlotFilter(
+			'wpo_otd.task_card_after_tags',
+			afterTagsArgs
+		);
+
 		return (
 			<>
 				<ul className="task-card-tags">
@@ -131,6 +164,13 @@ export const TaskCard: React.FC<TaskCardProps> = ({
 								{priorityValue.label}
 							</li>
 						)}
+					{null !== afterTags && (
+						<li className="task-card-tags-extra">
+							<ExtensionBoundary name="wpo_otd.task_card_after_tags">
+								{afterTags}
+							</ExtensionBoundary>
+						</li>
+					)}
 				</ul>
 			</>
 		);
