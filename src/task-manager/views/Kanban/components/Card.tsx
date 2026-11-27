@@ -32,11 +32,16 @@ export const Card: React.FC<CardProps> = ({ task }) => {
 	const innerRef = useRef<HTMLDivElement | null>(null);
 	const [state, setState] = useState<CardState>(IDLE);
 
-	const { deleteTask, fieldOptions } = useTasks();
+	const { tasks, deleteTask, fieldOptions } = useTasks();
 	const { selectedTask, selectTask, setViewTasks, finishTask, unfinishTask } =
 		useViewTasks();
 	const { openEditTaskModal } = useTaskEdit();
 	const confirm = useConfirm();
+
+	// The board keeps its own copy of each task for placing it, which a save
+	// of a field alone leaves as it was. What the card shows, and what its
+	// edit panel starts from, is the shared copy: saved changes show there.
+	const shownTask = tasks.find((item) => item.id === task.id) ?? task;
 
 	const taskRef = useRef(task);
 	useEffect(() => {
@@ -239,7 +244,7 @@ export const Card: React.FC<CardProps> = ({ task }) => {
 
 	const handleEditTask = () => {
 		openEditTaskModal({
-			task,
+			task: shownTask,
 			onTaskSaved: (updatedTask) => {
 				// Update local view state to reflect the changes
 				setViewTasks((prev) => {
@@ -287,7 +292,7 @@ export const Card: React.FC<CardProps> = ({ task }) => {
 					return updated;
 				});
 			},
-			title: `${__('Edit Task', 'out-the-door-order-tasks-workflows-for-woocommerce')}: ${task.title}`,
+			title: `${__('Edit Task', 'out-the-door-order-tasks-workflows-for-woocommerce')}: ${shownTask.title}`,
 		});
 	};
 
@@ -306,7 +311,7 @@ export const Card: React.FC<CardProps> = ({ task }) => {
 			}`}
 		>
 			<TaskCard
-				task={task}
+				task={shownTask}
 				isSelected={isSelected}
 				onCardClick={handleCardClick}
 				onEditClick={handleEditTask}
