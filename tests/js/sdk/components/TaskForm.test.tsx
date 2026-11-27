@@ -1,6 +1,8 @@
 import React from 'react';
 import { screen, waitFor, within } from '@testing-library/react';
+import { addFilter } from '@wordpress/hooks';
 import { envelope, mockFetch, ok, renderWithProviders } from '@otd-test-utils';
+import type { FetchMock, MockAnswer } from '@otd-test-utils';
 import {
 	confirmLeave,
 	hasLeaveGuard,
@@ -8,7 +10,13 @@ import {
 	TaskForm,
 	useTaskCreation,
 } from '@sdk';
-import type { FieldOption, TaskSettings } from '@sdk';
+import type {
+	FieldOption,
+	Task,
+	TaskField,
+	TaskFormFieldArgs,
+	TaskSettings,
+} from '@sdk';
 
 const option = (
 	fieldId: number,
@@ -22,6 +30,16 @@ const option = (
 	color: '#ffffff',
 	position: 1,
 });
+
+const STATUS_FIELD: TaskField = {
+	id: 1,
+	label: 'Status',
+	type: 'select',
+	slug: 'status',
+	is_required: true,
+	is_editable: true,
+	is_protected: true,
+};
 
 /**
  * The task form, once its fields and options have loaded.
@@ -97,19 +115,22 @@ const OpenSettings = ({
 };
 
 /**
- * The form in settings mode, open in its panel, without the task fields
- * loaded: a request for them fails the test.
+ * The form in settings mode, open in its panel. It loads the task fields
+ * without waiting for them, for add-on fields only.
  *
  * @param value      The settings it starts with.
  * @param readOnly   Whether nothing can be changed.
  * @param priorities The priority options it loads.
+ * @param fields     The answer to the task fields request.
  */
 const renderSettings = async (
 	value: TaskSettings,
 	readOnly?: boolean,
-	priorities: FieldOption[] = [option(2, 'Low', 21), option(2, 'High', 22)]
+	priorities: FieldOption[] = [option(2, 'Low', 21), option(2, 'High', 22)],
+	fields: MockAnswer = ok(envelope({ status: STATUS_FIELD }))
 ) => {
 	const mock = mockFetch({
+		'GET /tasks/fields': fields,
 		'GET /tasks/fields/status/options': ok(
 			envelope([option(1, 'To do', 11), option(1, 'Done', 12)])
 		),
@@ -340,9 +361,6 @@ describe('TaskForm in settings mode', () => {
 			expect(screen.queryByLabelText('Title')).not.toBeInTheDocument()
 		);
 		expect(posts(mock.calls)).toHaveLength(0);
-		expect(mock.calls.some((call) => '/tasks/fields' === call.path)).toBe(
-			false
-		);
 		expect(screen.queryByRole('status')).not.toBeInTheDocument();
 	});
 
@@ -613,5 +631,435 @@ describe("Add Task's close prompt", () => {
 			document.querySelector('.dialog-actions .wpo-button-primary')
 		).toHaveTextContent('Keep editing');
 		await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+	});
+});
+
+const FIELD_HOOK = 'wpo_otd.task_form_field';
+
+const ASSIGNEE_FIELD: TaskField = {
+	id: 20,
+	label: 'Assigned to',
+	type: 'text',
+	slug: 'assignee',
+	is_required: false,
+	is_editable: true,
+	is_protected: false,
+};
+
+/**
+ * A task field of core's own, as the fields request answers it.
+ *
+ * @param id   The field's id.
+ * @param slug The field's slug.
+ */
+const coreField = (id: number, slug: string): TaskField => ({
+	...STATUS_FIELD,
+	id,
+	slug,
+	label: slug,
+});
+
+/** Every core field, plus the add-on field, by slug. */
+const FIELDS_WITH_ADDON: Record<string, TaskField> = {
+	status: STATUS_FIELD,
+	position: coreField(2, 'position'),
+	creator: coreField(3, 'creator'),
+	order: coreField(4, 'order'),
+	due_date: coreField(5, 'due_date'),
+	done_date: coreField(6, 'done_date'),
+	archived_date: coreField(7, 'archived_date'),
+	priority: coreField(8, 'priority'),
+	assignee: ASSIGNEE_FIELD,
+};
+
+const assigneeValues = [
+	{ raw: '5', resolved: { id: 5, name: 'Ann' } },
+	{ raw: '7', resolved: { id: 7, name: 'Bo' } },
+];
+
+const savedTask: Task = {
+	id: 3,
+	title: 'Pack',
+	description: '',
+	created_at: '2026-11-01 10:00:00',
+	updated_at: '2026-11-01 10:00:00',
+	status: 10,
+	position: 1,
+	fields: [
+		{
+			...STATUS_FIELD,
+			values: [{ raw: 10, resolved: option(1, 'todo') }],
+		},
+		{ ...ASSIGNEE_FIELD, values: assigneeValues },
+	],
+};
+
+/**
+ * An add-on's field: its value shown, and buttons that set one.
+ *
+ * @param props
+ * @param props.args What the filter was given.
+ */
+const AssigneeField = ({ args }: { args: TaskFormFieldArgs }) => (
+	<div data-testid="assignee-field" data-disabled={String(args.disabled)}>
+		<span>{`Assigned: ${JSON.stringify(args.value)}`}</span>
+		<button type="button" onClick={() => args.setValue([5, 7])}>
+			Assign two
+		</button>
+		<button type="button" onClick={() => args.setValue([3])}>
+			Assign one
+		</button>
+	</div>
+);
+
+/**
+ * Adds the assignee field's filter; it draws only the assignee field.
+ */
+const addAssigneeFilter = () => {
+	const filter = jest.fn((content: unknown, args: TaskFormFieldArgs) =>
+		'assignee' === args.field.slug ? <AssigneeField args={args} /> : content
+	);
+	addFilter(FIELD_HOOK, 'otd-test', filter);
+	return filter;
+};
+
+/**
+ * The task form with an add-on field, once its fields and options loaded.
+ *
+ * @param task The task edited; none to add one.
+ */
+const renderAddonForm = async (task?: Task) => {
+	const mock = mockFetch({
+		'GET /tasks/fields': ok(envelope(FIELDS_WITH_ADDON)),
+		'GET /tasks/fields/status/options': ok(envelope([option(1, 'todo')])),
+		'GET /tasks/fields/priority/options': ok(
+			envelope([option(2, 'normal')])
+		),
+		'POST /tasks': ok(envelope({ id: 1, title: 'Pack', fields: [] })),
+		'PUT /tasks/3': ok(envelope({ ...savedTask, fields: [] })),
+	});
+	const view = renderWithProviders(
+		<SidebarModalProvider>
+			<TaskForm task={task} />
+		</SidebarModalProvider>
+	);
+	await screen.findByLabelText('Title');
+	return { ...view, mock };
+};
+
+/**
+ * The field values a save request sent.
+ *
+ * @param mock   The fetch mock.
+ * @param method The request's method.
+ */
+const sentFieldValues = (mock: FetchMock, method: string) => {
+	const call = mock.calls.find((request) => method === request.method)!;
+	return (call.body as { field_values: Record<string, unknown>[] })
+		.field_values;
+};
+
+const dueRow = () => document.querySelector('.wpo-otd-task-form-due-row');
+
+describe('TaskForm add-on fields', () => {
+	let consoleError: jest.SpyInstance;
+	beforeEach(() => {
+		consoleError = jest
+			.spyOn(console, 'error')
+			.mockImplementation(() => {});
+	});
+	afterEach(() => consoleError.mockRestore());
+
+	it('keeps the form as it was when no add-on draws a field', async () => {
+		await renderAddonForm();
+
+		expect(dueRow()).not.toBeInTheDocument();
+		const firstRow = screen
+			.getByLabelText('Status')
+			.closest('.field-group');
+		expect(firstRow).toContainElement(screen.getByLabelText('Due Date'));
+	});
+
+	it("asks add-ons only for fields that aren't core's, with the field and its values", async () => {
+		const filter = addAssigneeFilter();
+
+		await renderAddonForm(savedTask);
+
+		const asked = filter.mock.calls.map((call) => call[1].field.slug);
+		expect(new Set(asked)).toEqual(new Set(['assignee']));
+		const args = filter.mock.calls[0][1];
+		expect(args.field).toEqual(ASSIGNEE_FIELD);
+		expect(args.task).toBe(savedTask);
+		expect(args.values).toEqual(assigneeValues);
+		expect(args.value).toEqual(['5', '7']);
+		expect(args.mode).toBe('edit');
+		expect(args.disabled).toBe(false);
+	});
+
+	it('gives a new task no values, in add mode', async () => {
+		const filter = addAssigneeFilter();
+
+		await renderAddonForm();
+
+		const args = filter.mock.calls[0][1];
+		expect(args.task).toBeUndefined();
+		expect(args.values).toEqual([]);
+		expect(args.value).toBeNull();
+		expect(args.mode).toBe('add');
+	});
+
+	it('puts Due on a row of its own with the add-on field next to it', async () => {
+		addAssigneeFilter();
+
+		await renderAddonForm();
+
+		const row = dueRow();
+		expect(row).toContainElement(screen.getByLabelText('Due Date'));
+		expect(row).toContainElement(screen.getByTestId('assignee-field'));
+		const cell = screen.getByTestId('assignee-field').parentElement!;
+		expect(cell).toHaveClass('wpo-otd-task-form-addon-field');
+		expect(cell.parentElement).toHaveClass(
+			'wpo-otd-task-form-addon-fields'
+		);
+		expect(cell.parentElement!.parentElement).toBe(row);
+		const firstRow = screen
+			.getByLabelText('Status')
+			.closest('.field-group');
+		expect(firstRow).not.toContainElement(
+			screen.getByLabelText('Due Date')
+		);
+	});
+
+	it('sends the value an add-on set, a list as a list, with a new task', async () => {
+		addAssigneeFilter();
+		const { user, mock } = await renderAddonForm();
+
+		await user.click(screen.getByRole('button', { name: 'Assign two' }));
+		expect(screen.getByText('Assigned: [5,7]')).toBeInTheDocument();
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+		const sent = sentFieldValues(mock, 'POST');
+		expect(sent).toContainEqual({
+			field_id: 20,
+			field_slug: 'assignee',
+			value: [5, 7],
+		});
+		expect(
+			sent.filter((entry) => 'assignee' === entry.field_slug)
+		).toHaveLength(1);
+		expect(sent.map((entry) => entry.field_slug)).toContain('status');
+	});
+
+	it('sends no value of an add-on field nobody changed', async () => {
+		addAssigneeFilter();
+		const { user, mock } = await renderAddonForm(savedTask);
+
+		await user.click(screen.getByRole('button', { name: 'Update Task' }));
+
+		await waitFor(() =>
+			expect(mock.calls.some((call) => 'PUT' === call.method)).toBe(true)
+		);
+		const sent = sentFieldValues(mock, 'PUT');
+		expect(sent.map((entry) => entry.field_slug)).not.toContain('assignee');
+	});
+
+	it('still draws the form and saves a task when the filter gives something not to show', async () => {
+		addFilter(FIELD_HOOK, 'otd-test', () => ({ label: 'Assigned to' }));
+		const { user, mock } = await renderAddonForm();
+
+		expect(dueRow()).not.toBeInTheDocument();
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+	});
+
+	it('still draws the form and saves a task when the filter throws', async () => {
+		addFilter(FIELD_HOOK, 'otd-test', () => {
+			throw new Error('Broken add-on');
+		});
+		const { user, mock } = await renderAddonForm();
+
+		expect(dueRow()).not.toBeInTheDocument();
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+	});
+
+	it("still draws the form and saves a task when the add-on's field fails while drawing", async () => {
+		const Broken = () => {
+			throw new Error('Broken add-on');
+		};
+		addFilter(FIELD_HOOK, 'otd-test', () => <Broken />);
+		const { user, mock } = await renderAddonForm();
+
+		expect(screen.getByLabelText('Due Date')).toBeInTheDocument();
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+	});
+});
+
+describe("TaskForm add-on fields' unsaved edits", () => {
+	beforeEach(installDialogStubs);
+	afterEach(removeDialogStubs);
+
+	it('asks before an add-on value set in the form is discarded', async () => {
+		addAssigneeFilter();
+		mockFetch({
+			'GET /tasks/fields': ok(envelope(FIELDS_WITH_ADDON)),
+			'GET /tasks/fields/status/options': ok(
+				envelope([option(1, 'todo')])
+			),
+			'GET /tasks/fields/priority/options': ok(
+				envelope([option(2, 'normal')])
+			),
+		});
+		const { user } = renderWithProviders(
+			<SidebarModalProvider>
+				<OpenAdd />
+			</SidebarModalProvider>
+		);
+		await user.click(screen.getByRole('button', { name: 'Open' }));
+		await screen.findByLabelText('Title');
+
+		await user.click(screen.getByRole('button', { name: 'Assign one' }));
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+		expect(await promptButtons()).toEqual(['Discard', 'Keep editing']);
+		await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+		expect(screen.getByLabelText('Title')).toBeInTheDocument();
+	});
+});
+
+describe('TaskForm add-on fields in settings mode', () => {
+	beforeEach(installDialogStubs);
+	afterEach(removeDialogStubs);
+
+	const withAddon = ok(envelope(FIELDS_WITH_ADDON));
+
+	it('gives the add-on the value it was handed, and hands back the one set', async () => {
+		const filter = addAssigneeFilter();
+		const { user, onSave } = await renderSettings(
+			{ title: 'Pack', fields: { assignee: [9], other: 'kept' } },
+			false,
+			undefined,
+			withAddon
+		);
+
+		await screen.findByTestId('assignee-field');
+		const args = filter.mock.calls[0][1];
+		expect(args.mode).toBe('settings');
+		expect(args.task).toBeUndefined();
+		expect(args.values).toEqual([]);
+		expect(args.value).toEqual([9]);
+		expect(dueRow()).toContainElement(screen.getByLabelText('Due in'));
+
+		await user.click(screen.getByRole('button', { name: 'Assign one' }));
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(onSave).toHaveBeenCalledWith({
+			title: 'Pack',
+			fields: { assignee: [3], other: 'kept' },
+		});
+	});
+
+	it('hands back the values it was given when the add-on changed none', async () => {
+		addAssigneeFilter();
+		const { user, onSave } = await renderSettings(
+			{ title: 'Pack', fields: { assignee: [9] } },
+			false,
+			undefined,
+			withAddon
+		);
+
+		await screen.findByTestId('assignee-field');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(onSave).toHaveBeenCalledWith({
+			title: 'Pack',
+			fields: { assignee: [9] },
+		});
+	});
+
+	it("hands the add-on's value over from the close prompt's Save too", async () => {
+		addAssigneeFilter();
+		const { user, onSave } = await renderSettings(
+			{ title: 'Pack' },
+			false,
+			undefined,
+			withAddon
+		);
+
+		await user.click(
+			await screen.findByRole('button', { name: 'Assign one' })
+		);
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+		await promptButtons();
+		const dialog = document.querySelector('dialog') as HTMLElement;
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		await panelClosedIn();
+		expect(onSave).toHaveBeenCalledWith({
+			title: 'Pack',
+			fields: { assignee: [3] },
+		});
+	});
+
+	it('opens and saves without add-on fields when the task fields fail to load', async () => {
+		const consoleError = jest
+			.spyOn(console, 'error')
+			.mockImplementation(() => {});
+		const filter = addAssigneeFilter();
+		const { user, onSave } = await renderSettings(
+			{ title: 'Pack' },
+			false,
+			undefined,
+			{ status: 500, body: { code: 'server_error', message: 'Down' } }
+		);
+
+		await waitFor(() =>
+			expect(consoleError).toHaveBeenCalledWith(
+				'Failed to fetch task fields:',
+				expect.anything()
+			)
+		);
+		expect(filter).not.toHaveBeenCalled();
+		expect(dueRow()).not.toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(onSave).toHaveBeenCalledWith({ title: 'Pack' });
+		consoleError.mockRestore();
+	});
+
+	it('read-only, tells the add-on its field is disabled and keeps the value', async () => {
+		const filter = addAssigneeFilter();
+		const { user } = await renderSettings(
+			{ title: 'Pack', fields: { assignee: [9] } },
+			true,
+			undefined,
+			withAddon
+		);
+
+		await screen.findByTestId('assignee-field');
+		expect(filter.mock.calls[0][1].disabled).toBe(true);
+		// The test field's buttons sit in the disabled fieldset; call the
+		// setter directly, as a custom control could.
+		filter.mock.calls[0][1].setValue([1]);
+		await user.click(
+			within(screen.getByLabelText('Title').closest('form')!).getByRole(
+				'button',
+				{ name: 'Close' }
+			)
+		);
+
+		await panelClosedIn();
+		expect(
+			screen.queryByText('Save your changes?')
+		).not.toBeInTheDocument();
 	});
 });

@@ -7,7 +7,7 @@ export type FieldOption = {
 	position: number;
 };
 
-type FieldPrimitive = string | number | boolean | null;
+export type FieldPrimitive = string | number | boolean | null;
 export type FieldResolved =
 	| FieldPrimitive
 	| FieldPrimitive[]

@@ -150,6 +150,26 @@
     gap: 5px;
 }
 
+/* With add-on fields, Due takes one of three columns and they share the other two. */
+.wpo-otd-task-form .wpo-otd-task-form-due-row > * {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.wpo-otd-task-form .wpo-otd-task-form-due-row > .wpo-otd-task-form-addon-fields {
+    flex: 2 1 0;
+    flex-direction: row;
+    gap: 0.5em;
+}
+
+.wpo-otd-task-form .wpo-otd-task-form-addon-field {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
 /* A number of days, with its unit after it. */
 .wpo-otd-task-form .wpo-otd-task-form-due-in {
     display: flex;

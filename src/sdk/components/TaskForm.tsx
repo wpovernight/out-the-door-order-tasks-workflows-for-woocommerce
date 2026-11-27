@@ -12,7 +12,18 @@ import { FieldOptionDropdown } from '@sdk/components/FieldOptionDropdownField';
 import { AsyncMultiSelectField } from '@sdk/components/AsyncMultiSelectField';
 import { TaskFormSkeleton } from '@sdk/components/TaskFormSkeleton';
 import { searchOrders } from '@sdk/utils/api';
-import { FieldOption, isFieldOption, Task } from '@sdk/types/task';
+import {
+	FieldOption,
+	FieldPrimitive,
+	FieldValue,
+	isFieldOption,
+	Task,
+	TaskField,
+} from '@sdk/types/task';
+import {
+	ExtensionBoundary,
+	runSlotFilter,
+} from '@sdk/components/ExtensionSlot';
 import { useSidebarModal } from '@sdk/context/SidebarModalContext';
 import { useChoice, useConfirm } from '@sdk/context/DialogContext';
 import { ToastType, useToast } from '@sdk/context/ToastContext';
@@ -41,7 +52,60 @@ export interface TaskSettings {
 	priority?: number;
 	/** Days after the day the task is created that it is due, 0 to 36,500. */
 	dueInDays?: number;
+	/** Add-on fields' values, by field slug. */
+	fields?: Record<string, TaskFormFieldValue>;
 }
+
+/** An add-on field's value in the form: one value, several, or none. */
+export type TaskFormFieldValue = FieldPrimitive | FieldPrimitive[] | null;
+
+/**
+ * What an add-on's filter for one of its fields in the task form is given.
+ */
+export interface TaskFormFieldArgs {
+	/** The field. */
+	field: TaskField;
+	/** The task being edited; none when adding a task or in settings mode. */
+	task?: Task;
+	/** The task's saved values of the field, raw and resolved. */
+	values: FieldValue[];
+	/** The value as it is now in the form. */
+	value: TaskFormFieldValue;
+	/** Sets the value; it is saved with the task, or handed back in settings mode. */
+	setValue: (value: TaskFormFieldValue) => void;
+	mode: 'add' | 'edit' | 'settings';
+	/** Whether the field takes no input now: saving, or read-only. */
+	disabled: boolean;
+}
+
+/** The task fields the form itself handles or never shows; any other is an add-on's. */
+const CORE_FIELD_SLUGS = [
+	'status',
+	'position',
+	'creator',
+	'order',
+	'due_date',
+	'done_date',
+	'archived_date',
+	'priority',
+];
+
+/**
+ * A saved value of a field, as the form holds it: none, one, or a list.
+ *
+ * @param values The field's saved values.
+ */
+const formValueOf = (values: FieldValue[]): TaskFormFieldValue => {
+	if (0 === values.length) {
+		return null;
+	}
+	if (1 === values.length) {
+		return values[0].raw;
+	}
+	return values.flatMap((value) =>
+		Array.isArray(value.raw) ? value.raw : [value.raw]
+	);
+};
 
 /**
  * The form in settings mode: it edits a task's settings and saves no task.
@@ -141,9 +205,13 @@ const discardPrompt = () => ({
 /**
  * The settings a form in settings mode holds, what is empty left out.
  *
- * @param form The form.
+ * @param form   The form.
+ * @param fields Add-on fields' values, by field slug.
  */
-const settingsIn = (form: HTMLFormElement): TaskSettings => {
+const settingsIn = (
+	form: HTMLFormElement,
+	fields: Record<string, TaskFormFieldValue>
+): TaskSettings => {
 	const formData = new FormData(form);
 	const text = (name: string): string => {
 		const entry = formData.get(name);
@@ -165,6 +233,9 @@ const settingsIn = (form: HTMLFormElement): TaskSettings => {
 	const dueInDays = wholeNumber(formData.get('due_in_days'));
 	if (undefined !== dueInDays) {
 		value.dueInDays = dueInDays;
+	}
+	if (Object.keys(fields).length > 0) {
+		value.fields = fields;
 	}
 	return value;
 };
@@ -198,6 +269,25 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 	// Tracks whether a submission is in progress so the close guard can prevent closing during that time.
 	const isSubmittingRef = useRef(false);
 
+	// Add-on fields' values that were set in the form, by field slug. Only
+	// these are saved, so a value nobody changed is never written again.
+	const [addonValues, setAddonValues] = useState<
+		Record<string, TaskFormFieldValue>
+	>({});
+	const addonValuesRef = useRef<Record<string, TaskFormFieldValue>>({});
+
+	/**
+	 * The add-on fields' values settings mode hands back: those it was
+	 * given, with the ones set in the form.
+	 */
+	const settingsFields = useCallback(
+		(): Record<string, TaskFormFieldValue> => ({
+			...(settings?.value.fields ?? {}),
+			...addonValuesRef.current,
+		}),
+		[settings]
+	);
+
 	const beforeCloseGuard = useCallback(async () => {
 		if (isSubmittingRef.current) {
 			return false;
@@ -229,10 +319,10 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		if (!form || !form.reportValidity()) {
 			return false;
 		}
-		settings.onSave(settingsIn(form));
+		settings.onSave(settingsIn(form, settingsFields()));
 		isDirtyRef.current = false;
 		return true;
-	}, [confirm, choose, settings]);
+	}, [confirm, choose, settings, settingsFields]);
 
 	useEffect(() => {
 		setBeforeClose(beforeCloseGuard);
@@ -270,11 +360,28 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		]);
 	}, [loadFieldOptions, loadTaskFields, isSettings]);
 
+	// Settings mode needs the task fields only for add-on fields, so it opens
+	// without waiting for them; if they fail to load, none is shown.
+	useEffect(() => {
+		if (isSettings) {
+			loadTaskFields();
+		}
+	}, [isSettings, loadTaskFields]);
+
+	const setAddonValue = (slug: string, value: TaskFormFieldValue) => {
+		if (readOnly) {
+			return;
+		}
+		addonValuesRef.current = { ...addonValuesRef.current, [slug]: value };
+		setAddonValues(addonValuesRef.current);
+		handleFormChange();
+	};
+
 	const saveSettings = (form: HTMLFormElement) => {
 		if (!settings || readOnly) {
 			return;
 		}
-		settings.onSave(settingsIn(form));
+		settings.onSave(settingsIn(form, settingsFields()));
 		isDirtyRef.current = false;
 		onDone?.();
 	};
@@ -283,10 +390,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		const fieldValues: Array<{
 			field_id: number;
 			field_slug: string;
-			value: string | string[] | number;
+			value: string | string[] | number | TaskFormFieldValue;
 		}> = [];
 
 		for (const fieldSlug of Object.keys(taskFields)) {
+			// An add-on field set in the form is sent as it was set, below.
+			if (fieldSlug in addonValuesRef.current) {
+				continue;
+			}
 			const arrayInputs = ['order'];
 			const fieldSlugFormatted = fieldSlug.replace(/-/g, '_');
 			const field = taskFields[fieldSlug];
@@ -308,6 +419,19 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 			}
 
 			if (value !== null) {
+				fieldValues.push({
+					field_id: field.id,
+					field_slug: field.slug,
+					value,
+				});
+			}
+		}
+
+		for (const [fieldSlug, value] of Object.entries(
+			addonValuesRef.current
+		)) {
+			const field = taskFields[fieldSlug];
+			if (field) {
 				fieldValues.push({
 					field_id: field.id,
 					field_slug: field.slug,
@@ -509,6 +633,88 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		}));
 	}
 
+	// Add-on fields, each drawn by its add-on's filter; one drawing nothing
+	// is left out.
+	let mode: TaskFormFieldArgs['mode'] = task ? 'edit' : 'add';
+	if (settings) {
+		mode = 'settings';
+	}
+	const addonFields = Object.values(taskFields)
+		.filter((field) => !CORE_FIELD_SLUGS.includes(field.slug))
+		.map((field) => {
+			const values = settings
+				? []
+				: (task?.fields.find((own) => own.slug === field.slug)
+						?.values ?? []);
+			let value: TaskFormFieldValue;
+			if (field.slug in addonValues) {
+				value = addonValues[field.slug];
+			} else if (settings) {
+				value = settings.value.fields?.[field.slug] ?? null;
+			} else {
+				value = formValueOf(values);
+			}
+			const args: TaskFormFieldArgs = {
+				field,
+				task: settings ? undefined : task,
+				values,
+				value,
+				setValue: (next) => setAddonValue(field.slug, next),
+				mode,
+				disabled: isSubmitting || readOnly,
+			};
+			return {
+				slug: field.slug,
+				content: runSlotFilter('wpo_otd.task_form_field', args),
+			};
+		})
+		.filter((addon) => null !== addon.content);
+
+	const dueField = settings ? (
+		<>
+			<label htmlFor="due-in-days">
+				{__(
+					'Due in',
+					'out-the-door-order-tasks-workflows-for-woocommerce'
+				)}
+			</label>
+			<span className="wpo-otd-task-form-due-in">
+				<input
+					id="due-in-days"
+					name="due_in_days"
+					type="number"
+					className="wpo-otd-input"
+					min={0}
+					max={MAX_DUE_IN_DAYS}
+					step={1}
+					defaultValue={settings.value.dueInDays ?? ''}
+					aria-describedby="due-in-days-unit"
+				/>
+				<span id="due-in-days-unit">
+					{__(
+						'days',
+						'out-the-door-order-tasks-workflows-for-woocommerce'
+					)}
+				</span>
+			</span>
+		</>
+	) : (
+		<>
+			<label htmlFor="due-date">
+				{__(
+					'Due Date',
+					'out-the-door-order-tasks-workflows-for-woocommerce'
+				)}
+			</label>
+			<DatePicker
+				id="due-date"
+				name="field_due_date"
+				value={dueDate}
+				onChange={handleFormChange}
+			/>
+		</>
+	);
+
 	// The form field name should follow the pattern: field_{field_slug}
 	return (
 		<form
@@ -555,55 +761,27 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							onClear={handleFormChange}
 						/>
 					</div>
-					<div>
-						{settings ? (
-							<>
-								<label htmlFor="due-in-days">
-									{__(
-										'Due in',
-										'out-the-door-order-tasks-workflows-for-woocommerce'
-									)}
-								</label>
-								<span className="wpo-otd-task-form-due-in">
-									<input
-										id="due-in-days"
-										name="due_in_days"
-										type="number"
-										className="wpo-otd-input"
-										min={0}
-										max={MAX_DUE_IN_DAYS}
-										step={1}
-										defaultValue={
-											settings.value.dueInDays ?? ''
-										}
-										aria-describedby="due-in-days-unit"
-									/>
-									<span id="due-in-days-unit">
-										{__(
-											'days',
-											'out-the-door-order-tasks-workflows-for-woocommerce'
-										)}
-									</span>
-								</span>
-							</>
-						) : (
-							<>
-								<label htmlFor="due-date">
-									{__(
-										'Due Date',
-										'out-the-door-order-tasks-workflows-for-woocommerce'
-									)}
-								</label>
-								<DatePicker
-									id="due-date"
-									name="field_due_date"
-									value={dueDate}
-									onChange={handleFormChange}
-								/>
-							</>
-						)}
-					</div>
+					{0 === addonFields.length && <div>{dueField}</div>}
 				</div>
+				{addonFields.length > 0 && (
+					// With add-on fields, Due opens a row of its own and they
+					// sit next to it.
+					<div className="field-group wpo-otd-task-form-due-row">
+						<div>{dueField}</div>
+						<div className="wpo-otd-task-form-addon-fields">
+							{addonFields.map((addon) => (
+								<div
+									key={addon.slug}
+									className="wpo-otd-task-form-addon-field"
+								>
+									<ExtensionBoundary name="wpo_otd.task_form_field">
+										{addon.content}
+									</ExtensionBoundary>
+								</div>
+							))}
+						</div>
+					</div>
+				)}
 				<div className="field-group">
 					<div>
 						<label htmlFor="title">
