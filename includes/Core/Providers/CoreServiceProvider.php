@@ -52,9 +52,6 @@ final class CoreServiceProvider implements ServiceProvider {
 				if ( Installer::is_upgrade_due() ) {
 					$container->get( Installer::class )->upgrade();
 				}
-
-				// An add-on activated or updated since registers fields to add.
-				$container->get( AddonTaskFields::class )->maybe_add_registered();
 			}
 		);
 
@@ -70,5 +67,6 @@ final class CoreServiceProvider implements ServiceProvider {
 		$container->get( EmailService::class )->register_hooks();
 		$container->get( CustomOrderStatusService::class )->register_hooks();
 		$container->get( FulfillmentService::class )->register_hooks();
+		$container->get( AddonTaskFields::class )->register_hooks();
 	}
 }

@@ -44,6 +44,15 @@ final class AddonTaskFields {
 	}
 
 	/**
+	 * Check the registered fields on each admin page. Hooked after the upgrade, which installs the plugin first.
+	 *
+	 * @return void
+	 */
+	public function register_hooks(): void {
+		add_action( 'admin_init', array( $this, 'maybe_add_registered' ) );
+	}
+
+	/**
 	 * The fields add-ons register.
 	 *
 	 * @return array<int, array<string, string|int>>

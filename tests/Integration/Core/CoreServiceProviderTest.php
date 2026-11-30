@@ -38,6 +38,18 @@ class CoreServiceProviderTest extends IntegrationTestCase {
 		$this->assertNotNull( ( new TaskFieldRepository() )->find_by( 'slug', 'probe' ) );
 	}
 
+	public function test_the_task_fields_are_checked_after_the_upgrade_installs(): void {
+		global $wp_filter;
+
+		remove_all_actions( 'admin_init' );
+		( new CoreServiceProvider() )->boot( new Container() );
+
+		$callbacks = array_values( $wp_filter['admin_init']->callbacks[10] );
+
+		$this->assertInstanceOf( \Closure::class, $callbacks[0]['function'], 'The upgrade first.' );
+		$this->assertSame( 'maybe_add_registered', $callbacks[1]['function'][1] );
+	}
+
 	public function test_admin_init_leaves_a_current_install_alone(): void {
 		remove_all_actions( 'admin_init' );
 		( new CoreServiceProvider() )->boot( new Container() );
