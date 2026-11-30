@@ -122,22 +122,12 @@ final class AddonTaskFields {
 	}
 
 	/**
-	 * Add the fields add-ons register, logging a failure instead of throwing it: an add-on's field must not stop
-	 * the plugin's own install or an admin page. Any failure is caught, such as the repository refusing a query when
-	 * it could not read the table's columns, and logged in a way that cannot throw either.
+	 * Add the fields add-ons register.
 	 *
 	 * @return void
 	 */
 	public function add_registered(): void {
-		$rows = $this->registered();
-
-		try {
-			if ( $this->add( $rows ) ) {
-				update_option( self::ADDED_OPTION, self::fingerprint( $rows ), true );
-			}
-		} catch ( \Throwable $exception ) {
-			Logger::log_quietly( 'critical', $exception->getMessage() );
-		}
+		$this->add_and_record( false );
 	}
 
 	/**
@@ -147,12 +137,35 @@ final class AddonTaskFields {
 	 * @return void
 	 */
 	public function maybe_add_registered(): void {
-		if ( ! Installer::is_installed() ) {
-			return;
+		if ( Installer::is_installed() ) {
+			$this->add_and_record( true );
 		}
+	}
 
-		if ( get_option( self::ADDED_OPTION ) !== self::fingerprint( $this->registered() ) ) {
-			$this->add_registered();
+	/**
+	 * Add the registered fields and record which were added, logging a failure instead of throwing it: an add-on's
+	 * field must not stop the plugin's own install or an admin page. Any failure is caught, from an add-on's filter
+	 * to the repository refusing a query when it could not read the table's columns, and logged in a way that cannot
+	 * throw either.
+	 *
+	 * @param bool $only_when_changed Whether to add nothing while the fields are the ones last recorded.
+	 *
+	 * @return void
+	 */
+	private function add_and_record( bool $only_when_changed ): void {
+		try {
+			$rows        = $this->registered();
+			$fingerprint = self::fingerprint( $rows );
+
+			if ( $only_when_changed && get_option( self::ADDED_OPTION ) === $fingerprint ) {
+				return;
+			}
+
+			if ( $this->add( $rows ) ) {
+				update_option( self::ADDED_OPTION, $fingerprint, true );
+			}
+		} catch ( \Throwable $exception ) {
+			Logger::log_quietly( 'critical', $exception->getMessage() );
 		}
 	}
 

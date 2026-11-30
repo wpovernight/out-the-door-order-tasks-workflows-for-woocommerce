@@ -156,12 +156,33 @@ class AddonTaskFieldsTest extends IntegrationTestCase {
 	public function test_a_failure_while_registered_fields_are_added_is_logged_not_thrown(): void {
 		add_filter( 'wpo_otd_addon_task_fields', static fn(): array => array( self::ROW ) );
 		$added = get_option( AddonTaskFields::ADDED_OPTION );
+		$logs  = $this->logs();
 		$this->fail_queries( '/^INSERT INTO `\w+wpo_otd_task_fields`/' );
 
 		$this->fields()->add_registered();
 
 		$this->assertSame( array(), $this->rows() );
+		$this->assert_logged( $logs, 'Could not add the "probe" task field.' );
 		$this->assertSame( $added, get_option( AddonTaskFields::ADDED_OPTION ), 'Tried again on the next admin page.' );
+	}
+
+	public function test_an_add_on_filter_that_throws_is_logged_not_thrown(): void {
+		$added = get_option( AddonTaskFields::ADDED_OPTION );
+		$logs  = $this->logs();
+
+		add_filter(
+			'wpo_otd_addon_task_fields',
+			static function (): array {
+				throw new \LogicException( 'A broken add-on.' );
+			}
+		);
+
+		$this->fields()->add_registered();
+		$this->fields()->maybe_add_registered();
+
+		$this->assertCount( 2, $logs );
+		$this->assert_logged( $logs, 'A broken add-on.' );
+		$this->assertSame( $added, get_option( AddonTaskFields::ADDED_OPTION ) );
 	}
 
 	public function test_a_failed_read_or_insert_or_lock_throws(): void {
@@ -233,6 +254,8 @@ class AddonTaskFieldsTest extends IntegrationTestCase {
 		$kept    = $columns->getValue();
 
 		$this->register_probe();
+		$added = get_option( AddonTaskFields::ADDED_OPTION );
+		$logs  = $this->logs();
 		$columns->setValue( null, null );
 		$this->fail_queries( '/^DESCRIBE /' );
 
@@ -244,6 +267,12 @@ class AddonTaskFieldsTest extends IntegrationTestCase {
 		}
 
 		$this->assertSame( array(), $this->rows() );
+		$this->assert_logged( $logs, 'Column slug does not exist in the table.' );
+		$this->assertSame( $added, get_option( AddonTaskFields::ADDED_OPTION ) );
+
+		$this->fields()->maybe_add_registered();
+
+		$this->assertCount( 1, $this->rows(), 'Added once the table can be read.' );
 	}
 
 	public function test_a_field_the_repository_kept_is_forgotten_once_added_again(): void {
@@ -259,6 +288,48 @@ class AddonTaskFieldsTest extends IntegrationTestCase {
 
 		$this->assertNotSame( $old, $repository->find_by( 'slug', 'probe' )->id );
 		$this->assertSame( (int) $this->rows()[0]['id'], $repository->find_by( 'slug', 'probe' )->id );
+	}
+
+	/**
+	 * Collect what is logged from now on, instead of writing it.
+	 *
+	 * @return \ArrayObject<int, array{0: string, 1: string}> Each entry's level and message.
+	 */
+	private function logs(): \ArrayObject {
+		$logs = new \ArrayObject();
+
+		add_filter(
+			'wpo_otd_logging_enabled',
+			static function ( $enabled, $level, $message ) use ( $logs ): bool {
+				$logs->append( array( (string) $level, (string) $message ) );
+
+				return false;
+			},
+			10,
+			3
+		);
+
+		return $logs;
+	}
+
+	/**
+	 * Check that a critical entry holding a message was logged.
+	 *
+	 * @param \ArrayObject $logs    As logs() collects them.
+	 * @param string       $message
+	 *
+	 * @return void
+	 */
+	private function assert_logged( \ArrayObject $logs, string $message ): void {
+		foreach ( $logs as list( $level, $logged ) ) {
+			if ( 'critical' === $level && str_contains( $logged, $message ) ) {
+				$this->addToAssertionCount( 1 );
+
+				return;
+			}
+		}
+
+		$this->fail( "Not logged as critical: {$message}" );
 	}
 
 	/**
