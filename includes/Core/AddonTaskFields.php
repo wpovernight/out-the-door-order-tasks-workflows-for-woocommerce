@@ -10,10 +10,16 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Adds the task fields add-ons register to the task fields table, each found by its slug, never by a fixed ID.
  *
- * The installer adds the registered fields once its tables are made, so a rebuilt table gets them back. An add-on adds
- * its own when it is activated or updated, as core may be installed already.
+ * The installer adds the registered fields once its tables are made, so a rebuilt table gets them back. On each admin
+ * page, the registered fields are added again whenever they changed since they were last added, such as when an
+ * add-on is activated or updated: an add-on only registers its fields.
  */
 final class AddonTaskFields {
+	/**
+	 * The option holding a fingerprint of the fields last added. Autoloaded, so checking it costs no query.
+	 */
+	public const ADDED_OPTION = 'wpo_otd_addon_task_fields_added';
+
 	/**
 	 * The columns an add-on's field may set. The ID is the table's to give.
 	 *
@@ -62,19 +68,20 @@ final class AddonTaskFields {
 	 *
 	 * @param array $rows List of field rows, as the filter takes them. A row without a label, type and slug is skipped.
 	 *
-	 * @return void
+	 * @return bool Whether every field is in the table now; false while not installed, or when another request is
+	 *              adding them.
 	 *
 	 * @throws RuntimeException When the fields cannot be read, the lock cannot be taken, or a field cannot be added.
 	 */
-	public function add( array $rows ): void {
+	public function add( array $rows ): bool {
 		if ( ! Installer::is_installed() ) {
-			return;
+			return false;
 		}
 
 		$rows = $this->valid( $rows );
 
 		if ( array() === $this->missing( $rows ) ) {
-			return;
+			return true;
 		}
 
 		$taken = $this->fields->acquire_lock( self::LOCK, 0 );
@@ -84,7 +91,7 @@ final class AddonTaskFields {
 		}
 
 		if ( ! $taken ) {
-			return;
+			return false;
 		}
 
 		try {
@@ -101,6 +108,8 @@ final class AddonTaskFields {
 		} finally {
 			$this->fields->release_lock( self::LOCK );
 		}
+
+		return true;
 	}
 
 	/**
@@ -110,11 +119,42 @@ final class AddonTaskFields {
 	 * @return void
 	 */
 	public function add_registered(): void {
+		$rows = $this->registered();
+
 		try {
-			$this->add( $this->registered() );
+			if ( $this->add( $rows ) ) {
+				update_option( self::ADDED_OPTION, self::fingerprint( $rows ), true );
+			}
 		} catch ( RuntimeException $exception ) {
 			Logger::critical( $exception->getMessage() );
 		}
+	}
+
+	/**
+	 * Add the fields add-ons register when they changed since they were last added. Runs on each admin page, so it
+	 * reads only an autoloaded option while nothing changed.
+	 *
+	 * @return void
+	 */
+	public function maybe_add_registered(): void {
+		if ( ! Installer::is_installed() ) {
+			return;
+		}
+
+		if ( get_option( self::ADDED_OPTION ) !== self::fingerprint( $this->registered() ) ) {
+			$this->add_registered();
+		}
+	}
+
+	/**
+	 * A fingerprint of the registered fields.
+	 *
+	 * @param array $rows
+	 *
+	 * @return string
+	 */
+	private static function fingerprint( array $rows ): string {
+		return md5( (string) wp_json_encode( $rows ) );
 	}
 
 	/**

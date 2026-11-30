@@ -26,6 +26,7 @@ final class Installer {
 		self::OPTION_DB_VERSION,
 		self::OPTION_UPGRADE_LOCK,
 		self::OPTION_MIN_COMPATIBLE,
+		AddonTaskFields::ADDED_OPTION,
 	);
 
 	/**

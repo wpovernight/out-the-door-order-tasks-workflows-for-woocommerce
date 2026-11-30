@@ -4,6 +4,7 @@ namespace WPO\OTD\Tests\Integration\Core;
 
 use WPO\OTD\Core\Container\Container;
 use WPO\OTD\Core\Providers\CoreServiceProvider;
+use WPO\OTD\Repositories\TaskFieldRepository;
 use WPO\OTD\Services\FulfillmentService;
 use WPO\OTD\Tests\IntegrationTestCase;
 
@@ -16,6 +17,25 @@ class CoreServiceProviderTest extends IntegrationTestCase {
 		do_action( 'admin_init' );
 
 		$this->assertSame( 1, (int) get_option( 'wpo_otd_db_version' ) );
+	}
+
+	public function test_admin_init_adds_the_task_fields_an_add_on_registers(): void {
+		remove_all_actions( 'admin_init' );
+		( new CoreServiceProvider() )->boot( new Container() );
+		add_filter(
+			'wpo_otd_addon_task_fields',
+			static fn(): array => array(
+				array(
+					'label' => 'Probe',
+					'type'  => 'text',
+					'slug'  => 'probe',
+				),
+			)
+		);
+
+		do_action( 'admin_init' );
+
+		$this->assertNotNull( ( new TaskFieldRepository() )->find_by( 'slug', 'probe' ) );
 	}
 
 	public function test_admin_init_leaves_a_current_install_alone(): void {

@@ -4,6 +4,7 @@ namespace WPO\OTD\Core\Providers;
 
 use WPO\OTD\Core\Container\Container;
 use WPO\OTD\Core\Container\ServiceProvider;
+use WPO\OTD\Core\AddonTaskFields;
 use WPO\OTD\Core\Installer;
 use WPO\OTD\Admin\Notices\DowngradeNotice;
 use WPO\OTD\Services\EmailService;
@@ -51,6 +52,9 @@ final class CoreServiceProvider implements ServiceProvider {
 				if ( Installer::is_upgrade_due() ) {
 					$container->get( Installer::class )->upgrade();
 				}
+
+				// An add-on activated or updated since registers fields to add.
+				$container->get( AddonTaskFields::class )->maybe_add_registered();
 			}
 		);
 

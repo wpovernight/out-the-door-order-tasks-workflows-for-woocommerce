@@ -87,13 +87,81 @@ class AddonTaskFieldsTest extends IntegrationTestCase {
 		$this->assertSame( array( self::ROW ), $this->fields()->registered() );
 	}
 
+	public function test_registered_fields_are_added_when_they_changed_and_not_read_while_unchanged(): void {
+		global $wpdb;
+
+		$this->register_probe();
+		$this->fields()->maybe_add_registered();
+
+		$this->assertCount( 1, $this->rows() );
+
+		$queries = $wpdb->num_queries;
+		$wpdb->delete( $this->table( 'task_fields' ), array( 'slug' => 'probe' ) );
+		$queries = $wpdb->num_queries - $queries;
+
+		$before = $wpdb->num_queries;
+		$this->fields()->maybe_add_registered();
+
+		$this->assertSame( 0, $wpdb->num_queries - $before, 'Unchanged: no query.' );
+		$this->assertSame( array(), $this->rows(), 'Unchanged: nothing added.' );
+		$this->assertSame( 1, $queries );
+	}
+
+	public function test_registered_fields_are_added_again_once_an_add_on_registers_another(): void {
+		$this->fields()->maybe_add_registered();
+		$this->register_probe();
+
+		$this->fields()->maybe_add_registered();
+
+		$this->assertCount( 1, $this->rows() );
+	}
+
+	public function test_what_was_added_is_not_recorded_while_another_request_adds_them(): void {
+		global $wpdb;
+
+		$this->register_probe();
+		$added = get_option( AddonTaskFields::ADDED_OPTION );
+
+		$host  = explode( ':', DB_HOST );
+		$other = new \mysqli( $host[0], DB_USER, DB_PASSWORD, DB_NAME, isset( $host[1] ) ? (int) $host[1] : 3306 );
+		$lock  = 'wpo_otd_' . md5( DB_NAME . '|' . $wpdb->prefix . '|addon_task_fields' );
+
+		try {
+			$other->query( "SELECT GET_LOCK( '{$lock}', 0 )" );
+
+			$this->fields()->maybe_add_registered();
+		} finally {
+			$other->query( "SELECT RELEASE_LOCK( '{$lock}' )" );
+			$other->close();
+		}
+
+		$this->assertSame( $added, get_option( AddonTaskFields::ADDED_OPTION ) );
+
+		$this->fields()->maybe_add_registered();
+
+		$this->assertCount( 1, $this->rows(), 'The next admin page adds them.' );
+	}
+
+	public function test_nothing_is_checked_while_the_plugin_is_not_installed(): void {
+		$this->register_probe();
+		$added = get_option( AddonTaskFields::ADDED_OPTION );
+		delete_option( 'wpo_otd_version' );
+
+		$this->fields()->maybe_add_registered();
+
+		$this->assertSame( $added, get_option( AddonTaskFields::ADDED_OPTION ) );
+		$this->assertSame( array(), $this->rows() );
+	}
+
 	public function test_a_failure_while_registered_fields_are_added_is_logged_not_thrown(): void {
 		add_filter( 'wpo_otd_addon_task_fields', static fn(): array => array( self::ROW ) );
+		$added = get_option( AddonTaskFields::ADDED_OPTION );
 		$this->fail_queries( '/^INSERT INTO `\w+wpo_otd_task_fields`/' );
 
 		$this->fields()->add_registered();
 
 		$this->assertSame( array(), $this->rows() );
+		$this->assertSame( $added, get_option( AddonTaskFields::ADDED_OPTION ), 'Tried again on the next admin page.' );
 	}
 
 	public function test_a_failed_read_or_insert_or_lock_throws(): void {
@@ -146,6 +214,18 @@ class AddonTaskFieldsTest extends IntegrationTestCase {
 		$this->fields()->add( array( self::ROW ) );
 
 		$this->assertSame( (int) $this->rows()[0]['id'], $repository->find_by( 'slug', 'probe' )->id );
+	}
+
+	/**
+	 * Register the probe field, as an add-on does.
+	 *
+	 * @return void
+	 */
+	private function register_probe(): void {
+		add_filter(
+			'wpo_otd_addon_task_fields',
+			static fn( array $fields ): array => array_merge( $fields, array( self::ROW ) )
+		);
 	}
 
 	/**
