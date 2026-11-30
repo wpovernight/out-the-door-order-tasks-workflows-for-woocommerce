@@ -58,6 +58,7 @@ final class Installer {
 	private readonly TaskFieldRepository $task_field_repository;
 	private readonly TaskFieldOptionRepository $task_field_option_repository;
 	private readonly TaskStatusRoleService $task_status_role_service;
+	private readonly AddonTaskFields $addon_task_fields;
 
 	/**
 	 * Constructor.
@@ -65,15 +66,18 @@ final class Installer {
 	 * @param TaskFieldRepository       $task_field_repository        Default-field seeding.
 	 * @param TaskFieldOptionRepository $task_field_option_repository Field-option seeding.
 	 * @param TaskStatusRoleService     $task_status_role_service     Install-time role seeding.
+	 * @param AddonTaskFields           $addon_task_fields            The task fields add-ons register.
 	 */
 	public function __construct(
 		TaskFieldRepository $task_field_repository,
 		TaskFieldOptionRepository $task_field_option_repository,
-		TaskStatusRoleService $task_status_role_service
+		TaskStatusRoleService $task_status_role_service,
+		AddonTaskFields $addon_task_fields
 	) {
 		$this->task_field_repository        = $task_field_repository;
 		$this->task_field_option_repository = $task_field_option_repository;
 		$this->task_status_role_service     = $task_status_role_service;
+		$this->addon_task_fields            = $addon_task_fields;
 	}
 
 	/**
@@ -93,6 +97,18 @@ final class Installer {
 		update_option( self::OPTION_VERSION, OutTheDoor::VERSION, true );
 		update_option( self::OPTION_DB_VERSION, self::DB_VERSION, true );
 		self::record_compatible_version();
+
+		// Once installed, as the add-ons' fields are added only then: a rebuilt table gets them back.
+		$this->addon_task_fields->add_registered();
+	}
+
+	/**
+	 * Check whether the plugin is installed: its tables made and its default data in them.
+	 *
+	 * @return bool
+	 */
+	public static function is_installed(): bool {
+		return '' !== (string) get_option( self::OPTION_VERSION );
 	}
 
 	/**

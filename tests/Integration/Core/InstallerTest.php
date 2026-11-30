@@ -156,6 +156,35 @@ class InstallerTest extends IntegrationTestCase {
 		$this->assertCount( 3, $this->foreign_keys() );
 	}
 
+	public function test_reset_adds_back_the_fields_add_ons_register(): void {
+		global $wpdb;
+
+		$this->needs_reinstall = true;
+		$this->allow_real_ddl();
+
+		add_filter(
+			'wpo_otd_addon_task_fields',
+			static fn( array $fields ): array => array_merge(
+				$fields,
+				array(
+					array(
+						'label' => 'Probe',
+						'type'  => 'text',
+						'slug'  => 'probe',
+					),
+				)
+			)
+		);
+
+		$this->make( Installer::class )->reset();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A table name.
+		$sql = "SELECT COUNT(*) FROM {$this->table( 'task_fields' )} WHERE slug = %s";
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared here.
+		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( $sql, 'probe' ) ) );
+	}
+
 	public function test_drop_tables_removes_every_plugin_table(): void {
 		global $wpdb;
 
