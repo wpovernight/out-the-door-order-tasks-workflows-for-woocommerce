@@ -185,35 +185,115 @@ class AddonTaskFieldsTest extends IntegrationTestCase {
 	}
 
 	public function test_a_request_finding_the_lock_taken_leaves_the_fields_to_the_one_holding_it(): void {
-		global $wpdb;
-
-		$host  = explode( ':', DB_HOST );
-		$other = new \mysqli( $host[0], DB_USER, DB_PASSWORD, DB_NAME, isset( $host[1] ) ? (int) $host[1] : 3306 );
-		$lock  = 'wpo_otd_' . md5( DB_NAME . '|' . $wpdb->prefix . '|addon_task_fields' );
+		$other = $this->other_connection();
 
 		try {
-			$other->query( "SELECT GET_LOCK( '{$lock}', 0 )" );
+			$this->assertSame( '1', $this->lock_on( $other ) );
 
-			$this->fields()->add( array( self::ROW ) );
-
+			$this->assertFalse( $this->fields()->add( array( self::ROW ) ) );
 			$this->assertSame( array(), $this->rows() );
 		} finally {
-			$other->query( "SELECT RELEASE_LOCK( '{$lock}' )" );
+			$other->query( "SELECT RELEASE_LOCK( '{$this->lock_name()}' )" );
 			$other->close();
 		}
 
-		$this->fields()->add( array( self::ROW ) );
-
-		$this->assertCount( 1, $this->rows(), 'The lock is released after adding fails or succeeds.' );
+		$this->assertTrue( $this->fields()->add( array( self::ROW ) ) );
+		$this->assertCount( 1, $this->rows() );
 	}
 
-	public function test_a_field_the_repository_kept_is_forgotten_once_added(): void {
-		$repository = new TaskFieldRepository();
-		$this->assertNull( $repository->find_by( 'slug', 'probe' ) );
+	public function test_the_lock_is_released_after_adding_succeeds_and_after_it_fails(): void {
+		global $wpdb;
+
+		$other = $this->other_connection();
+
+		try {
+			$this->fields()->add( array( self::ROW ) );
+
+			$this->assertCount( 1, $this->rows() );
+			$this->assertSame( '1', $this->lock_on( $other ), 'Released once added.' );
+			$other->query( "SELECT RELEASE_LOCK( '{$this->lock_name()}' )" );
+
+			$wpdb->delete( $this->table( 'task_fields' ), array( 'slug' => 'probe' ) );
+			$this->fail_queries( '/^INSERT INTO `\w+wpo_otd_task_fields`/' );
+
+			try {
+				$this->fields()->add( array( self::ROW ) );
+				$this->fail( 'The insert failed.' );
+			} catch ( RuntimeException $exception ) {
+				$this->assertSame( '1', $this->lock_on( $other ), 'Released when adding failed.' );
+			}
+		} finally {
+			$other->query( "SELECT RELEASE_LOCK( '{$this->lock_name()}' )" );
+			$other->close();
+		}
+	}
+
+	public function test_a_failure_reading_the_tables_columns_is_logged_not_thrown(): void {
+		$columns = new \ReflectionProperty( \WPO\OTD\Repositories\BaseRepository::class, 'column_names' );
+		$kept    = $columns->getValue();
+
+		$this->register_probe();
+		$columns->setValue( null, null );
+		$this->fail_queries( '/^DESCRIBE /' );
+
+		try {
+			$this->fields()->add_registered();
+		} finally {
+			remove_all_filters( 'query' );
+			$columns->setValue( null, $kept );
+		}
+
+		$this->assertSame( array(), $this->rows() );
+	}
+
+	public function test_a_field_the_repository_kept_is_forgotten_once_added_again(): void {
+		global $wpdb;
 
 		$this->fields()->add( array( self::ROW ) );
 
+		$repository = new TaskFieldRepository();
+		$old        = $repository->find_by( 'slug', 'probe' )->id;
+
+		$wpdb->delete( $this->table( 'task_fields' ), array( 'slug' => 'probe' ) );
+		$this->fields()->add( array( self::ROW ) );
+
+		$this->assertNotSame( $old, $repository->find_by( 'slug', 'probe' )->id );
 		$this->assertSame( (int) $this->rows()[0]['id'], $repository->find_by( 'slug', 'probe' )->id );
+	}
+
+	/**
+	 * A second database connection, which holds locks apart from $wpdb's.
+	 *
+	 * @return \mysqli
+	 */
+	private function other_connection(): \mysqli {
+		$host = explode( ':', DB_HOST );
+
+		return new \mysqli( $host[0], DB_USER, DB_PASSWORD, DB_NAME, isset( $host[1] ) ? (int) $host[1] : 3306 );
+	}
+
+	/**
+	 * Take the fields' lock on another connection, without waiting.
+	 *
+	 * @param \mysqli $connection
+	 *
+	 * @return string|null "1" when taken.
+	 */
+	private function lock_on( \mysqli $connection ): ?string {
+		$result = $connection->query( "SELECT GET_LOCK( '{$this->lock_name()}', 0 )" );
+
+		return $result instanceof \mysqli_result ? (string) $result->fetch_row()[0] : null;
+	}
+
+	/**
+	 * The fields' lock's server-wide name, as the repository builds it.
+	 *
+	 * @return string
+	 */
+	private function lock_name(): string {
+		global $wpdb;
+
+		return 'wpo_otd_' . md5( DB_NAME . '|' . $wpdb->prefix . '|addon_task_fields' );
 	}
 
 	/**

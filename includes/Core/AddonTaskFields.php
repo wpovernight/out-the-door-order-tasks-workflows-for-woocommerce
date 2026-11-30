@@ -123,7 +123,8 @@ final class AddonTaskFields {
 
 	/**
 	 * Add the fields add-ons register, logging a failure instead of throwing it: an add-on's field must not stop
-	 * the plugin's own install.
+	 * the plugin's own install or an admin page. Any failure is caught, such as the repository refusing a query when
+	 * it could not read the table's columns, and logged in a way that cannot throw either.
 	 *
 	 * @return void
 	 */
@@ -134,8 +135,8 @@ final class AddonTaskFields {
 			if ( $this->add( $rows ) ) {
 				update_option( self::ADDED_OPTION, self::fingerprint( $rows ), true );
 			}
-		} catch ( RuntimeException $exception ) {
-			Logger::critical( $exception->getMessage() );
+		} catch ( \Throwable $exception ) {
+			Logger::log_quietly( 'critical', $exception->getMessage() );
 		}
 	}
 
