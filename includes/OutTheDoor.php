@@ -13,7 +13,7 @@ use WPO\OTD\Core\Providers\CliServiceProvider;
 defined( 'ABSPATH' ) || exit;
 
 final class OutTheDoor {
-	public const VERSION = '1.0.0';
+	public const VERSION = '1.0.2';
 	public const PLUGIN_NAME = 'Out the Door – Order Tasks & Workflows for WooCommerce';
 
 	private ?Kernel $kernel = null;
