@@ -8,7 +8,7 @@ import React, {
 import { useNavigate, useLocation } from 'react-router-dom';
 
 // Define all available views.
-export const AVAILABLE_VIEWS = ['kanban', 'calendar', 'archive'];
+export const AVAILABLE_VIEWS = ['kanban', 'calendar', 'archive', 'templates'];
 
 type View = (typeof AVAILABLE_VIEWS)[number];
 

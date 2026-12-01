@@ -13,7 +13,14 @@ const viewLabels: Record<string, string> = {
 		'Archive',
 		'out-the-door-order-tasks-workflows-for-woocommerce'
 	),
+	templates: __(
+		'Templates',
+		'out-the-door-order-tasks-workflows-for-woocommerce'
+	),
 };
+
+/** Views that list no tasks, so the task search has nothing to filter. */
+const VIEWS_WITHOUT_SEARCH = ['templates'];
 
 export default function Header() {
 	const { view, setView, searchQuery, setSearchQuery } = useView();
@@ -53,27 +60,29 @@ export default function Header() {
 			</nav>
 
 			<div className="header-actions">
-				<div className="header-search">
-					<label htmlFor="header-search-input">
-						<span className="screen-reader-text">
-							{__(
+				{!VIEWS_WITHOUT_SEARCH.includes(view) && (
+					<div className="header-search">
+						<label htmlFor="header-search-input">
+							<span className="screen-reader-text">
+								{__(
+									'Search',
+									'out-the-door-order-tasks-workflows-for-woocommerce'
+								)}
+							</span>
+						</label>
+						<input
+							type="search"
+							id="header-search-input"
+							className="wpo-otd-search-input"
+							placeholder={__(
 								'Search',
 								'out-the-door-order-tasks-workflows-for-woocommerce'
 							)}
-						</span>
-					</label>
-					<input
-						type="search"
-						id="header-search-input"
-						className="wpo-otd-search-input"
-						placeholder={__(
-							'Search',
-							'out-the-door-order-tasks-workflows-for-woocommerce'
-						)}
-						value={searchQuery}
-						onChange={(e) => setSearchQuery(e.target.value)}
-					/>
-				</div>
+							value={searchQuery}
+							onChange={(e) => setSearchQuery(e.target.value)}
+						/>
+					</div>
+				)}
 				<button
 					type="button"
 					className="wpo-button wpo-button-primary add-new-task"

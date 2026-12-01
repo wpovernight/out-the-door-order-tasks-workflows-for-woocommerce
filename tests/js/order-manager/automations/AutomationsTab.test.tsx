@@ -7,6 +7,7 @@ import { renderWithProviders } from '@otd-test-utils';
 import Page from '@orderManager/components/Page';
 import { CORE_TABS, TabProvider } from '@orderManager/context/TabContext';
 import { AutomationsView } from '@orderManager/views/Automations/AutomationsView';
+import { ProCard } from '@orderManager/views/Automations/components/ProCard';
 import { PRO_UPSELL_URL } from '@orderManager/views/Automations/constants';
 
 const HINT = 'Available in Pro';
@@ -421,6 +422,28 @@ describe('Automations tab', () => {
 		expect(link).toHaveAttribute('href', PRO_UPSELL_URL);
 		expect(link).toHaveAttribute('target', '_blank');
 		expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+	});
+
+	it('labels each Pro card by its own title, with the title and text it is given', () => {
+		renderWithProviders(
+			<>
+				<ProCard />
+				<ProCard
+					title="Task templates"
+					text="Start tasks from templates."
+				/>
+			</>
+		);
+
+		const [rules, templates] = screen.getAllByRole('region');
+		expect(rules).toHaveAccessibleName(/^Rules\s*Pro$/);
+		expect(templates).toHaveAccessibleName(/^Task templates\s*Pro$/);
+		expect(
+			within(templates).getByText('Start tasks from templates.')
+		).toBeInTheDocument();
+		expect(rules.getAttribute('aria-labelledby')).not.toBe(
+			templates.getAttribute('aria-labelledby')
+		);
 	});
 
 	it('shows the footer line under the rules', () => {

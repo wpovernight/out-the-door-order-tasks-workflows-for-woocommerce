@@ -18,6 +18,8 @@ interface ProHintProps {
 	/** Renders the control, given the props that tie it to the hint. */
 	children: (props: ProHintControlProps) => React.ReactNode;
 	className?: string;
+	/** The element that holds the control and hint: a span, or a list item in a list of controls. */
+	as?: 'span' | 'li';
 }
 
 /**
@@ -30,8 +32,13 @@ interface ProHintProps {
  * @param props
  * @param props.children
  * @param props.className
+ * @param props.as
  */
-export const ProHint = ({ children, className = '' }: ProHintProps) => {
+export const ProHint = ({
+	children,
+	className = '',
+	as: Holder = 'span',
+}: ProHintProps) => {
 	const hintId = useId();
 	const [isHovered, setIsHovered] = useState(false);
 	const [isFocused, setIsFocused] = useState(false);
@@ -40,7 +47,7 @@ export const ProHint = ({ children, className = '' }: ProHintProps) => {
 	const isVisible = (isHovered || isFocused) && !isDismissed;
 
 	return (
-		<span className={`automations-pro-hint ${className}`.trim()}>
+		<Holder className={`automations-pro-hint ${className}`.trim()}>
 			{children({
 				'aria-describedby': hintId,
 				'aria-disabled': true,
@@ -72,6 +79,6 @@ export const ProHint = ({ children, className = '' }: ProHintProps) => {
 					'out-the-door-order-tasks-workflows-for-woocommerce'
 				)}
 			</span>
-		</span>
+		</Holder>
 	);
 };
