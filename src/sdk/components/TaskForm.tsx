@@ -78,6 +78,41 @@ export interface TaskFormFieldArgs {
 	disabled: boolean;
 }
 
+/** What the task form holds, as an add-on at its top reads and fills it. */
+export interface TaskFormValues {
+	title: string;
+	description: string;
+	/** The chosen status option's id; none when no status is chosen. */
+	status?: number;
+	/** The chosen priority option's id; none when no priority is chosen. */
+	priority?: number;
+}
+
+/**
+ * What an add-on's filter for the top of the task form is given.
+ */
+export interface TaskFormTopArgs {
+	mode: 'add' | 'edit' | 'settings';
+	/** The task being edited; none when adding a task or in settings mode. */
+	task?: Task;
+	/** Whether the form takes no input now: saving, or read-only. */
+	disabled: boolean;
+	/** What the form holds now, what was typed or picked included. */
+	getValues: () => TaskFormValues;
+	/**
+	 * Fills the form with the values given and leaves the rest as they are.
+	 * A status or priority that is not an option is left out. Does nothing
+	 * while saving or read-only.
+	 */
+	setValues: (values: Partial<TaskFormValues>) => void;
+}
+
+/** A status or priority picked in the form: none if untouched, null if cleared. */
+interface PickedOptions {
+	status?: FieldOption | null;
+	priority?: FieldOption | null;
+}
+
 /** The task fields the form itself handles or never shows; any other is an add-on's. */
 const CORE_FIELD_SLUGS = [
 	'status',
@@ -275,6 +310,25 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		Record<string, TaskFormFieldValue>
 	>({});
 	const addonValuesRef = useRef<Record<string, TaskFormFieldValue>>({});
+
+	// The status and priority picked in the form, by hand or by an add-on.
+	// The dropdowns show what is held here, so setting a choice again always
+	// shows it, even after another was picked in between.
+	const [picked, setPicked] = useState<PickedOptions>({});
+	const pickedRef = useRef<PickedOptions>({});
+	const pick = (slug: keyof PickedOptions, option: FieldOption | null) => {
+		pickedRef.current = { ...pickedRef.current, [slug]: option };
+		setPicked(pickedRef.current);
+	};
+	// What the form holds outside React's state, for an add-on to read or
+	// fill at any time, also from a render already gone.
+	const titleRef = useRef<HTMLInputElement>(null);
+	const descriptionRef = useRef<HTMLTextAreaElement>(null);
+	const defaultOptionsRef = useRef<{
+		status?: FieldOption;
+		priority?: FieldOption;
+	}>({});
+	const fieldOptionsRef = useRef<Record<string, FieldOption[]>>({});
 
 	/**
 	 * The add-on fields' values settings mode hands back: those it was
@@ -602,6 +656,75 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		);
 	}
 
+	// What the dropdowns show: a choice picked in the form, else the default.
+	defaultOptionsRef.current = {
+		status: statusOption,
+		priority: priorityOption,
+	};
+	fieldOptionsRef.current = fieldOptions;
+	const shownOption = (
+		slug: keyof PickedOptions
+	): FieldOption | undefined => {
+		const option = pickedRef.current[slug];
+		if (null === option) {
+			return undefined;
+		}
+		return option ?? defaultOptionsRef.current[slug];
+	};
+	const shownStatus =
+		null === picked.status ? undefined : (picked.status ?? statusOption);
+	const shownPriority =
+		null === picked.priority
+			? undefined
+			: (picked.priority ?? priorityOption);
+
+	const getValues = (): TaskFormValues => {
+		const values: TaskFormValues = {
+			title: titleRef.current?.value ?? '',
+			description: descriptionRef.current?.value ?? '',
+		};
+		const status = shownOption('status');
+		if (status) {
+			values.status = status.id;
+		}
+		const priority = shownOption('priority');
+		if (priority) {
+			values.priority = priority.id;
+		}
+		return values;
+	};
+
+	const setValues = (values: Partial<TaskFormValues>) => {
+		if (readOnly || isSubmittingRef.current) {
+			return;
+		}
+		let changed = false;
+		if ('string' === typeof values.title && titleRef.current) {
+			titleRef.current.value = values.title;
+			changed = true;
+		}
+		if ('string' === typeof values.description && descriptionRef.current) {
+			descriptionRef.current.value = values.description;
+			changed = true;
+		}
+		for (const slug of ['status', 'priority'] as const) {
+			const id = values[slug];
+			const option =
+				undefined === id
+					? undefined
+					: fieldOptionsRef.current[slug]?.find(
+							(own) => own.id === id
+						);
+			if (option) {
+				pick(slug, option);
+				changed = true;
+			}
+		}
+		if (changed) {
+			handleFormChange();
+		}
+	};
+
 	const dueDate = task
 		? (task.fields.find((field) => field.slug === 'due_date')?.values?.[0]
 				?.raw as string)
@@ -670,6 +793,16 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		})
 		.filter((addon) => null !== addon.content);
 
+	// An add-on's content at the top of the form, which may read and fill it.
+	const topArgs: TaskFormTopArgs = {
+		mode,
+		task: settings ? undefined : task,
+		disabled: isSubmitting || readOnly,
+		getValues,
+		setValues,
+	};
+	const topContent = runSlotFilter('wpo_otd.task_form_top', topArgs);
+
 	const dueField = settings ? (
 		<>
 			<label htmlFor="due-in-days">
@@ -724,6 +857,13 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 			className={`wpo-otd-task-form ${isSubmitting ? 'submitting' : ''}`}
 		>
 			<fieldset disabled={isSubmitting || readOnly}>
+				{null !== topContent && (
+					<div className="field-group wpo-otd-task-form-top">
+						<ExtensionBoundary name="wpo_otd.task_form_top">
+							{topContent}
+						</ExtensionBoundary>
+					</div>
+				)}
 				<div
 					className={
 						addonFields.length > 0
@@ -743,10 +883,16 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							options={fieldOptions.status}
 							id="status"
 							name="field_status"
-							selected={statusOption}
-							onChange={handleFormChange}
+							selected={shownStatus}
+							onChange={(option) => {
+								pick('status', option);
+								handleFormChange();
+							}}
 							emptyLabel={statusEmpty}
-							onClear={handleFormChange}
+							onClear={() => {
+								pick('status', null);
+								handleFormChange();
+							}}
 						/>
 					</div>
 					<div>
@@ -761,10 +907,16 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							options={fieldOptions?.priority || []}
 							id="priority"
 							name="field_priority"
-							selected={priorityOption}
-							onChange={handleFormChange}
+							selected={shownPriority}
+							onChange={(option) => {
+								pick('priority', option);
+								handleFormChange();
+							}}
 							emptyLabel={priorityEmpty}
-							onClear={handleFormChange}
+							onClear={() => {
+								pick('priority', null);
+								handleFormChange();
+							}}
 						/>
 					</div>
 					<div className="wpo-otd-task-form-due">{dueField}</div>
@@ -795,6 +947,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							)}
 						</label>
 						<input
+							ref={titleRef}
 							id="title"
 							name="title"
 							type="text"
@@ -870,6 +1023,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							)}
 						</label>
 						<textarea
+							ref={descriptionRef}
 							id="description"
 							className="wpo-otd-input"
 							name="description"

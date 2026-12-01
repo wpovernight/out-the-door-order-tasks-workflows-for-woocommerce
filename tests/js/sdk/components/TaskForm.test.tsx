@@ -9,12 +9,14 @@ import {
 	SidebarModalProvider,
 	TaskForm,
 	useTaskCreation,
+	useTasks,
 } from '@sdk';
 import type {
 	FieldOption,
 	Task,
 	TaskField,
 	TaskFormFieldArgs,
+	TaskFormTopArgs,
 	TaskSettings,
 } from '@sdk';
 
@@ -1109,6 +1111,409 @@ describe('TaskForm add-on fields in settings mode', () => {
 			)
 		);
 
+		await panelClosedIn();
+		expect(
+			screen.queryByText('Save your changes?')
+		).not.toBeInTheDocument();
+	});
+});
+
+const TOP_HOOK = 'wpo_otd.task_form_top';
+
+const TODO = option(1, 'todo', 10);
+const DOING = option(1, 'doing', 11);
+const LOW = option(2, 'low', 20);
+const HIGH = option(2, 'high', 21);
+
+/**
+ * Adds a filter that draws a template picker at the top of the form.
+ */
+const addTopFilter = () => {
+	const filter = jest.fn((_content: unknown, _args: TaskFormTopArgs) => (
+		<p data-testid="template-picker">Start from a template</p>
+	));
+	addFilter(TOP_HOOK, 'otd-test', filter);
+	return filter;
+};
+
+/**
+ * What the filter at the top was given last.
+ *
+ * @param filter The filter.
+ */
+const lastTopArgs = (filter: jest.Mock): TaskFormTopArgs =>
+	filter.mock.calls[filter.mock.calls.length - 1][1];
+
+/**
+ * Gives the status options again as new objects, as reloading them does.
+ */
+const ReloadStatuses = () => {
+	const { setFieldOptions } = useTasks();
+	return (
+		<button
+			type="button"
+			onClick={() =>
+				setFieldOptions((prev) => ({
+					...prev,
+					status: prev.status.map((own) => ({ ...own })),
+				}))
+			}
+		>
+			Reload statuses
+		</button>
+	);
+};
+
+/**
+ * The task form with two statuses and two priorities, once loaded.
+ *
+ * @param task The task edited; none to add one.
+ */
+const renderTopForm = async (task?: Task) => {
+	const mock = mockFetch({
+		'GET /tasks/fields': ok(
+			envelope({
+				status: STATUS_FIELD,
+				priority: coreField(8, 'priority'),
+			})
+		),
+		'GET /tasks/fields/status/options': ok(envelope([TODO, DOING])),
+		'GET /tasks/fields/priority/options': ok(envelope([LOW, HIGH])),
+		'POST /tasks': ok(envelope({ id: 1, title: 'Pack', fields: [] })),
+		'PUT /tasks/3': ok(envelope({ ...savedTask, fields: [] })),
+	});
+	const view = renderWithProviders(
+		<SidebarModalProvider>
+			<TaskForm task={task} />
+			<ReloadStatuses />
+		</SidebarModalProvider>
+	);
+	await screen.findByLabelText('Title');
+	return { ...view, mock };
+};
+
+/**
+ * Picks an option from a dropdown by hand.
+ *
+ * @param user  The user.
+ * @param label The dropdown's label.
+ * @param name  The option's label.
+ */
+const pickByHand = async (
+	user: ReturnType<typeof renderWithProviders>['user'],
+	label: string,
+	name: string
+) => {
+	await user.click(screen.getByLabelText(label));
+	await user.click(screen.getByRole('button', { name }));
+};
+
+/**
+ * What a save request sent: the title, description, status and priority.
+ *
+ * @param mock   The fetch mock.
+ * @param method The request's method.
+ */
+const sentTask = (mock: FetchMock, method: string) => {
+	const call = mock.calls.find((request) => method === request.method)!;
+	const body = call.body as {
+		title: string;
+		description: string;
+		field_values: { field_slug: string; value: unknown }[];
+	};
+	const value = (slug: string) =>
+		body.field_values.find((entry) => slug === entry.field_slug)?.value;
+	return {
+		title: body.title,
+		description: body.description,
+		status: value('status'),
+		priority: value('priority'),
+	};
+};
+
+const topSlot = () => document.querySelector('.wpo-otd-task-form-top');
+
+describe('TaskForm top slot', () => {
+	beforeEach(installDialogStubs);
+	afterEach(removeDialogStubs);
+
+	it('draws nothing at the top when no add-on fills it', async () => {
+		await renderTopForm();
+
+		expect(topSlot()).not.toBeInTheDocument();
+		const fieldset = document.querySelector('fieldset')!;
+		expect(fieldset.firstElementChild).toContainElement(
+			screen.getByLabelText('Status')
+		);
+	});
+
+	it("draws an add-on's content first in the form, above Status", async () => {
+		addTopFilter();
+		await renderTopForm();
+
+		const slot = topSlot()!;
+		expect(slot).toHaveClass('field-group');
+		expect(slot).toContainElement(screen.getByTestId('template-picker'));
+		expect(document.querySelector('fieldset')!.firstElementChild).toBe(
+			slot
+		);
+	});
+
+	it('gives the add-on what the form holds now, typed and picked included', async () => {
+		const filter = addTopFilter();
+		const { user } = await renderTopForm();
+
+		expect(lastTopArgs(filter).getValues()).toEqual({
+			title: '',
+			description: '',
+			status: 10,
+			priority: 20,
+		});
+
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.type(screen.getByLabelText('Description'), 'Wrap it');
+		await pickByHand(user, 'Status', 'doing');
+
+		expect(lastTopArgs(filter).getValues()).toEqual({
+			title: 'Pack',
+			description: 'Wrap it',
+			status: 11,
+			priority: 20,
+		});
+	});
+
+	it('fills the form with the values set, and saves them', async () => {
+		const filter = addTopFilter();
+		const { user, mock } = await renderTopForm();
+
+		act(() =>
+			lastTopArgs(filter).setValues({
+				title: 'Embroider',
+				description: 'Thread colour: red',
+				status: 11,
+				priority: 21,
+			})
+		);
+
+		expect(screen.getByLabelText('Title')).toHaveValue('Embroider');
+		expect(screen.getByLabelText('Description')).toHaveValue(
+			'Thread colour: red'
+		);
+		expect(screen.getByLabelText('Status')).toHaveTextContent('doing');
+		expect(screen.getByLabelText('Priority')).toHaveTextContent('high');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+		expect(sentTask(mock, 'POST')).toEqual({
+			title: 'Embroider',
+			description: 'Thread colour: red',
+			status: '11',
+			priority: '21',
+		});
+	});
+
+	it('leaves what it is not given as it was', async () => {
+		const filter = addTopFilter();
+		const { user } = await renderTopForm();
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.type(screen.getByLabelText('Description'), 'Wrap it');
+		await pickByHand(user, 'Status', 'doing');
+
+		act(() => lastTopArgs(filter).setValues({ priority: 21 }));
+
+		expect(lastTopArgs(filter).getValues()).toEqual({
+			title: 'Pack',
+			description: 'Wrap it',
+			status: 11,
+			priority: 21,
+		});
+	});
+
+	it('ignores a status that is not an option, keeping and saving the one shown', async () => {
+		const filter = addTopFilter();
+		const { user, mock } = await renderTopForm();
+		await pickByHand(user, 'Status', 'doing');
+
+		act(() => lastTopArgs(filter).setValues({ status: 99 }));
+
+		expect(screen.getByLabelText('Status')).toHaveTextContent('doing');
+		expect(lastTopArgs(filter).getValues().status).toBe(11);
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+		expect(sentTask(mock, 'POST').status).toBe('11');
+	});
+
+	it('shows a status set again after another was picked by hand', async () => {
+		const filter = addTopFilter();
+		const { user, mock } = await renderTopForm();
+
+		act(() => lastTopArgs(filter).setValues({ status: 11 }));
+		await pickByHand(user, 'Status', 'todo');
+		expect(screen.getByLabelText('Status')).toHaveTextContent('todo');
+		act(() => lastTopArgs(filter).setValues({ status: 11 }));
+
+		expect(screen.getByLabelText('Status')).toHaveTextContent('doing');
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+		expect(sentTask(mock, 'POST').status).toBe('11');
+	});
+
+	it('keeps a status picked by hand when the status options load again', async () => {
+		addTopFilter();
+		const { user } = await renderTopForm();
+		await pickByHand(user, 'Status', 'doing');
+
+		await user.click(
+			screen.getByRole('button', { name: 'Reload statuses' })
+		);
+
+		expect(screen.getByLabelText('Status')).toHaveTextContent('doing');
+	});
+
+	it('asks before discarding what it filled in', async () => {
+		const filter = addTopFilter();
+		mockFetch({
+			'GET /tasks/fields': ok(envelope({ status: STATUS_FIELD })),
+			'GET /tasks/fields/status/options': ok(envelope([TODO, DOING])),
+			'GET /tasks/fields/priority/options': ok(envelope([LOW, HIGH])),
+		});
+		const { user } = renderWithProviders(
+			<SidebarModalProvider>
+				<OpenAdd />
+			</SidebarModalProvider>
+		);
+		await user.click(screen.getByRole('button', { name: 'Open' }));
+		await screen.findByLabelText('Title');
+
+		act(() => lastTopArgs(filter).setValues({ title: 'Embroider' }));
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+		expect(await promptButtons()).toEqual(['Discard', 'Keep editing']);
+		await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+	});
+
+	it('tells the add-on a task is added, with no task', async () => {
+		const filter = addTopFilter();
+		await renderTopForm();
+
+		expect(lastTopArgs(filter).mode).toBe('add');
+		expect(lastTopArgs(filter).task).toBeUndefined();
+		expect(lastTopArgs(filter).disabled).toBe(false);
+	});
+
+	it('tells the add-on a task is edited, with the task and its values', async () => {
+		const filter = addTopFilter();
+		await renderTopForm(savedTask);
+
+		expect(lastTopArgs(filter).mode).toBe('edit');
+		expect(lastTopArgs(filter).task).toBe(savedTask);
+		expect(lastTopArgs(filter).getValues()).toMatchObject({
+			title: 'Pack',
+			status: 10,
+		});
+	});
+
+	it('still draws the form and saves a task when the filter throws', async () => {
+		const consoleError = jest
+			.spyOn(console, 'error')
+			.mockImplementation(() => {});
+		addFilter(TOP_HOOK, 'otd-test', () => {
+			throw new Error('Broken add-on');
+		});
+		const { user, mock } = await renderTopForm();
+
+		expect(topSlot()).not.toBeInTheDocument();
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+		consoleError.mockRestore();
+	});
+
+	it("still draws the form and saves a task when the add-on's content fails while drawing", async () => {
+		const consoleError = jest
+			.spyOn(console, 'error')
+			.mockImplementation(() => {});
+		const Broken = () => {
+			throw new Error('Broken add-on');
+		};
+		addFilter(TOP_HOOK, 'otd-test', () => <Broken />);
+		const { user, mock } = await renderTopForm();
+
+		expect(topSlot()).toBeEmptyDOMElement();
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+		consoleError.mockRestore();
+	});
+});
+
+describe('TaskForm top slot in settings mode', () => {
+	beforeEach(installDialogStubs);
+	afterEach(removeDialogStubs);
+
+	it('tells the add-on it is in settings mode, with no task', async () => {
+		const filter = addTopFilter();
+		await renderSettings({ title: 'Pack', status: 12 });
+
+		expect(lastTopArgs(filter).mode).toBe('settings');
+		expect(lastTopArgs(filter).task).toBeUndefined();
+		expect(lastTopArgs(filter).getValues()).toEqual({
+			title: 'Pack',
+			description: '',
+			status: 12,
+		});
+	});
+
+	it('keeps a status cleared by hand when it sets the title', async () => {
+		const filter = addTopFilter();
+		const { user, onSave } = await renderSettings({
+			title: 'Pack',
+			status: 12,
+		});
+		await pickByHand(user, 'Status', 'First status column');
+
+		act(() => lastTopArgs(filter).setValues({ title: 'Embroider' }));
+
+		expect(screen.getByLabelText('Status')).toHaveTextContent(
+			'First status column'
+		);
+		expect(lastTopArgs(filter).getValues().status).toBeUndefined();
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+		expect(onSave).toHaveBeenCalledWith({ title: 'Embroider' });
+	});
+
+	it('read-only, is disabled, changes nothing, and still reads what is shown', async () => {
+		const filter = addTopFilter();
+		const { user } = await renderSettings(
+			{ title: 'Pack', status: 12, priority: 22 },
+			true
+		);
+
+		expect(lastTopArgs(filter).disabled).toBe(true);
+		act(() =>
+			lastTopArgs(filter).setValues({
+				title: 'Embroider',
+				status: 11,
+				priority: 21,
+			})
+		);
+
+		expect(screen.getByLabelText('Title')).toHaveValue('Pack');
+		expect(screen.getByLabelText('Status')).toHaveTextContent('Done');
+		expect(lastTopArgs(filter).getValues()).toEqual({
+			title: 'Pack',
+			description: '',
+			status: 12,
+			priority: 22,
+		});
+		await user.click(
+			within(screen.getByLabelText('Title').closest('form')!).getByRole(
+				'button',
+				{ name: 'Close' }
+			)
+		);
 		await panelClosedIn();
 		expect(
 			screen.queryByText('Save your changes?')
