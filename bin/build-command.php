@@ -64,13 +64,13 @@ final class BuildCommand {
 						'name'        => 'ref',
 						'optional'    => true,
 						'default'     => 'HEAD',
-						'description' => 'Commit, tag, branch or version (1.0.0 for the v1.0.0 tag) to build. Uncommitted changes are never included.',
+						'description' => 'Commit, tag, branch or version (1.0.0 for the v1.0.0 tag) to build. HEAD is origin\'s default branch, or your current commit with --no-fetch. A commit needs its full hash unless --no-fetch is passed. Uncommitted changes are never included.',
 					),
 					array(
 						'type'        => 'flag',
 						'name'        => 'fetch',
 						'optional'    => true,
-						'description' => 'Run `git fetch --tags origin` first, so tags and remote branches (origin/main) published since your last fetch can be built. On by default; pass --no-fetch to build only from what is already in your repository. Your checkout and local branches are not changed, so --ref=main still builds your local main.',
+						'description' => 'Fetch --ref from origin and build it as it is there now, whatever your local tags and branches say; no local tag or branch is read or changed. On by default. The build stops if origin can\'t be reached or has no such ref. Pass --no-fetch to build only from what is already in your repository. Needs git 2.29 or later, and 2.36 or later to fetch a commit hash.',
 					),
 					array(
 						'type'        => 'flag',
@@ -113,7 +113,7 @@ final class BuildCommand {
 	 * @param string|null $destination Destination folder, absolute or relative to the current directory;
 	 *                                 null for dist/<text domain>/ in the plugin folder.
 	 * @param string      $ref         Git commit, tag or branch.
-	 * @param bool        $fetch       Whether to fetch tags and remote branches before resolving $ref.
+	 * @param bool        $fetch       Whether to fetch $ref from origin instead of resolving it locally.
 	 * @param bool        $skip_pot    Whether to skip the translation template.
 	 * @param bool        $clean       Whether to empty a destination folder that has content.
 	 *
@@ -122,18 +122,15 @@ final class BuildCommand {
 	private function build( ?string $destination, string $ref, bool $fetch, bool $skip_pot, bool $clean ): void {
 		$repository = $this->run( 'git rev-parse --show-toplevel', dirname( __DIR__ ) );
 
-		if ( $fetch ) {
-			$this->fetch( $repository );
-		}
-
-		$commit = $this->resolve_commit( $repository, $ref );
-
-		// Checked now so a long build isn't wasted, and again before copying in case files appeared meanwhile.
+		// Checked now so a fetch or long build isn't wasted, and again before copying in case files appeared meanwhile.
 		// The default destination needs the ref's text domain, so it's checked once the ref is checked out.
 		if ( null !== $destination ) {
 			$destination = $this->resolve_destination( $destination );
 			$this->check_destination( $destination, $clean, $repository );
 		}
+
+		$commit = $fetch ? $this->fetch_commit( $repository, $ref ) : $this->resolve_commit( $repository, $ref );
+		$label  = $fetch ? "origin's " . $ref : $ref;
 
 		$temp   = rtrim( normalize_path( get_temp_dir() ), '/' ) . '/otd-build-' . bin2hex( random_bytes( 4 ) );
 		$source = $temp . '/source';
@@ -151,7 +148,7 @@ final class BuildCommand {
 		$this->exit_on_interrupt( true );
 
 		try {
-			WP_CLI::log( sprintf( 'Checking out %s (%s) into %s', $ref, substr( $commit, 0, 10 ), $source ) );
+			WP_CLI::log( sprintf( 'Checking out %s (%s) into %s', $label, substr( $commit, 0, 10 ), $source ) );
 			$this->run( esc_cmd( 'git worktree add --detach %s %s', $source, $commit ), $repository );
 
 			$plugin = $this->plugin_headers( $source );
@@ -177,32 +174,122 @@ final class BuildCommand {
 			$this->exit_on_interrupt( false );
 		}
 
-		WP_CLI::success( sprintf( 'Built %s %s from %s: %d file(s) in %s', $plugin['name'], $plugin['version'], $ref, $count, $destination ) );
+		WP_CLI::success( sprintf( 'Built %s %s from %s: %d file(s) in %s', $plugin['name'], $plugin['version'], $label, $count, $destination ) );
 	}
 
 	/**
-	 * Fetch tags and remote branches from origin.
-	 *
-	 * The remote is named so the result doesn't depend on the current branch: a bare `git fetch`
-	 * uses the current branch's upstream remote. Only remote-tracking refs and tags are updated,
-	 * never the current branch or the working tree, so it is safe from whichever branch is checked out.
-	 *
-	 * A failure only warns: git exits non-zero when a single local tag differs from the remote's
-	 * ("would clobber existing tag") even though every other ref was fetched, and that shouldn't
-	 * block building an unrelated version. A ref that still isn't there fails in resolve_commit().
+	 * Fetch $ref from origin and return its commit hash.
 	 *
 	 * @param string $repository Repository root.
+	 * @param string $ref        HEAD, full commit hash, tag, branch or version.
 	 *
-	 * @return void
+	 * @return string
 	 */
-	private function fetch( string $repository ): void {
-		WP_CLI::log( '> git fetch --tags origin' );
+	private function fetch_commit( string $repository, string $ref ): string {
+		if ( 1 === preg_match( '/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i', $ref ) ) {
+			return $this->fetch_ref( $repository, strtolower( $ref ), strtolower( $ref ), true );
+		}
 
-		$result = Process::create( 'git fetch --tags origin 2>&1', $repository, null )->run();
+		if ( in_array( $ref, array( 'HEAD', 'origin/HEAD', 'refs/remotes/origin/HEAD' ), true ) ) {
+			// `ls-remote --refs` leaves HEAD out, so it's listed on its own; the pattern also matches
+			// any ref ending in /HEAD, so only the exact name counts.
+			$remote = $this->ls_remote( $repository, 'git ls-remote origin HEAD' );
+
+			if ( ! isset( $remote['HEAD'] ) ) {
+				throw new RuntimeException( 'origin has no default branch (HEAD). Pass --ref to choose a tag or branch.' );
+			}
+
+			return $this->fetch_ref( $repository, 'HEAD', $remote['HEAD'] );
+		}
+
+		$candidates = array( $ref );
+
+		if ( preg_match( '/^\d+\.\d+/', $ref ) ) {
+			$candidates[] = 'v' . $ref;
+		}
+
+		$names = array();
+
+		foreach ( $candidates as $candidate ) {
+			if ( 0 === strpos( $candidate, 'refs/remotes/origin/' ) ) {
+				$names[] = 'refs/heads/' . substr( $candidate, strlen( 'refs/remotes/origin/' ) );
+			} elseif ( 0 === strpos( $candidate, 'refs/' ) ) {
+				$names[] = $candidate;
+			} elseif ( 0 === strpos( $candidate, 'origin/' ) ) {
+				$names[] = 'refs/heads/' . substr( $candidate, strlen( 'origin/' ) );
+			} else {
+				$names[] = 'refs/tags/' . $candidate;
+				$names[] = 'refs/heads/' . $candidate;
+			}
+		}
+
+		// ls-remote patterns match from the end of a ref name, so only exact names count.
+		$remote = $this->ls_remote( $repository, 'git ls-remote --refs origin ' . implode( ' ', array_map( 'escapeshellarg', $names ) ) );
+
+		foreach ( $names as $name ) {
+			if ( isset( $remote[ $name ] ) ) {
+				return $this->fetch_ref( $repository, $name, $remote[ $name ] );
+			}
+		}
+
+		throw new RuntimeException( sprintf( 'origin has no tag or branch %s (a commit needs its full hash). Pass --no-fetch to build from your repository.', $ref ) );
+	}
+
+	/**
+	 * Run an ls-remote command and return the refs it lists, as name => hash.
+	 *
+	 * @param string $repository Repository root.
+	 * @param string $command    `git ls-remote` command.
+	 *
+	 * @return array<string, string>
+	 */
+	private function ls_remote( string $repository, string $command ): array {
+		$remote = array();
+
+		foreach ( preg_split( '/\R/', $this->run( $command, $repository ), -1, PREG_SPLIT_NO_EMPTY ) as $line ) {
+			$parts = explode( "\t", $line, 2 );
+
+			if ( 2 === count( $parts ) ) {
+				$remote[ $parts[1] ] = $parts[0];
+			}
+		}
+
+		return $remote;
+	}
+
+	/**
+	 * Fetch one ref or commit from origin and return the commit $hash points to.
+	 *
+	 * $hash is what origin listed for $name (a tag's may be the tag object's, hence ^{commit}). It's
+	 * used rather than FETCH_HEAD, which another fetch, such as an IDE's background one, could
+	 * overwrite in between. If $name moved on origin since it was listed and the listed commit
+	 * didn't arrive, the build stops.
+	 *
+	 * A commit hash needs $refetch: without it, `git fetch origin <hash>` succeeds without contacting
+	 * origin when the commit is already in the local object store, even if origin never had it or
+	 * can't be reached. --refetch always asks origin, at the cost of downloading the commit's history.
+	 *
+	 * @param string $repository Repository root.
+	 * @param string $name       Full ref name, HEAD or full commit hash.
+	 * @param string $hash       The hash origin listed for $name.
+	 * @param bool   $refetch    Whether to fetch from origin even if the commit is already local.
+	 *
+	 * @return string
+	 */
+	private function fetch_ref( string $repository, string $name, string $hash, bool $refetch = false ): string {
+		WP_CLI::log( sprintf( 'Fetching %s from origin', $name ) );
+		// Only FETCH_HEAD and the fetched objects are written: --no-tags creates no local tags, an empty
+		// --refmap keeps origin/<branch> where it is, and the last two skip the gc or maintenance git may
+		// run after a fetch and the fetching of submodules.
+		$this->step( esc_cmd( 'git fetch' . ( $refetch ? ' --refetch' : '' ) . ' --no-tags --refmap= --no-auto-maintenance --no-recurse-submodules origin %s', $name ), $repository, false );
+
+		$result = Process::create( esc_cmd( 'git rev-parse --verify --quiet %s', $hash . '^{commit}' ), $repository, null )->run();
 
 		if ( 0 !== $result->return_code ) {
-			WP_CLI::warning( sprintf( "`git fetch --tags origin` failed, so the build uses what is already in your repository:\n%s", trim( $result->stdout . "\n" . $result->stderr ) ) );
+			throw new RuntimeException( sprintf( '%s changed on origin while it was being fetched. Run the build again.', $name ) );
 		}
+
+		return trim( $result->stdout );
 	}
 
 	/**
