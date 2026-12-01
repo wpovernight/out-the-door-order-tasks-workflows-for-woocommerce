@@ -2,6 +2,18 @@ import { readCss, ruleBody } from './css';
 
 const css = readCss('task-manager.css');
 const root = '#wpo-otd-order-manager';
+const disabledRowAction = `${root} .task-templates-row .task-templates-actions > li > button[aria-disabled="true"]`;
+
+/**
+ * A selector's specificity as [ids, classes and attributes], enough to
+ * compare these selectors, which have no pseudo-classes.
+ *
+ * @param selector The selector.
+ */
+const specificity = (selector: string): [number, number] => [
+	(selector.match(/#/g) ?? []).length,
+	(selector.match(/\.|\[/g) ?? []).length,
+];
 
 /**
  * The declarations of every rule for the templates preview, one per line.
@@ -43,6 +55,42 @@ describe('task templates preview styles', () => {
 			'-webkit-mask-image: var(--wpo-otd-icon-drag-handle);'
 		);
 		expect(body).toContain('color: var(--wpo-otd-text-gray-light);');
+	});
+
+	it("gives the disabled row actions the Automations preview's disabled cursor", () => {
+		const automationsDisabled = ruleBody(
+			readCss('order-manager.css'),
+			`${root} .automations-rule-toggle:disabled, ${root} .automations-rule-toggle[aria-disabled="true"]`
+		);
+		const coreDisabled = ruleBody(
+			readCss('common.css'),
+			'.wpo-button:disabled, .wpo-button[aria-disabled="true"]'
+		);
+
+		expect(automationsDisabled).toBe('cursor: not-allowed;');
+		expect(coreDisabled).toBe(automationsDisabled);
+		expect(
+			ruleBody(css, `${disabledRowAction}, ${disabledRowAction}:hover`)
+		).toContain(automationsDisabled);
+	});
+
+	it('keeps the disabled row actions at their resting background on hover', () => {
+		const wpoButton = ruleBody(readCss('common.css'), '.wpo-button');
+
+		expect(wpoButton).toContain('background: transparent;');
+		expect(
+			ruleBody(css, `${disabledRowAction}, ${disabledRowAction}:hover`)
+		).toContain('background-color: transparent;');
+	});
+
+	it('outranks any rule for disabled row actions in general', () => {
+		const [ids, classes] = specificity(disabledRowAction);
+		const [generalIds, generalClasses] = specificity(
+			`${root} .wpo-otd-row-actions > li > button[aria-disabled="true"]`
+		);
+
+		expect(ids).toBe(generalIds);
+		expect(classes).toBeGreaterThan(generalClasses);
 	});
 
 	it('takes every colour and radius from core tokens', () => {
