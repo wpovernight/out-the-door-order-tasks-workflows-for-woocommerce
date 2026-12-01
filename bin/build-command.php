@@ -68,6 +68,12 @@ final class BuildCommand {
 					),
 					array(
 						'type'        => 'flag',
+						'name'        => 'fetch',
+						'optional'    => true,
+						'description' => 'Run `git fetch --tags origin` first, so tags and remote branches (origin/main) published since your last fetch can be built. On by default; pass --no-fetch to build only from what is already in your repository. Your checkout and local branches are not changed, so --ref=main still builds your local main.',
+					),
+					array(
+						'type'        => 'flag',
 						'name'        => 'skip-pot',
 						'optional'    => true,
 						'description' => 'Do not generate the translation template.',
@@ -92,7 +98,7 @@ final class BuildCommand {
 	 */
 	public function __invoke( array $arguments, array $options ): void {
 		try {
-			$this->build( $arguments[0] ?? null, $options['ref'] ?? 'HEAD', ! empty( $options['skip-pot'] ), ! empty( $options['clean'] ) );
+			$this->build( $arguments[0] ?? null, $options['ref'] ?? 'HEAD', (bool) ( $options['fetch'] ?? true ), ! empty( $options['skip-pot'] ), ! empty( $options['clean'] ) );
 		} catch ( RuntimeException $e ) {
 			WP_CLI::error( $e->getMessage() );
 		}
@@ -107,14 +113,20 @@ final class BuildCommand {
 	 * @param string|null $destination Destination folder, absolute or relative to the current directory;
 	 *                                 null for dist/<text domain>/ in the plugin folder.
 	 * @param string      $ref         Git commit, tag or branch.
+	 * @param bool        $fetch       Whether to fetch tags and remote branches before resolving $ref.
 	 * @param bool        $skip_pot    Whether to skip the translation template.
 	 * @param bool        $clean       Whether to empty a destination folder that has content.
 	 *
 	 * @return void
 	 */
-	private function build( ?string $destination, string $ref, bool $skip_pot, bool $clean ): void {
+	private function build( ?string $destination, string $ref, bool $fetch, bool $skip_pot, bool $clean ): void {
 		$repository = $this->run( 'git rev-parse --show-toplevel', dirname( __DIR__ ) );
-		$commit     = $this->resolve_commit( $repository, $ref );
+
+		if ( $fetch ) {
+			$this->fetch( $repository );
+		}
+
+		$commit = $this->resolve_commit( $repository, $ref );
 
 		// Checked now so a long build isn't wasted, and again before copying in case files appeared meanwhile.
 		// The default destination needs the ref's text domain, so it's checked once the ref is checked out.
@@ -166,6 +178,31 @@ final class BuildCommand {
 		}
 
 		WP_CLI::success( sprintf( 'Built %s %s from %s: %d file(s) in %s', $plugin['name'], $plugin['version'], $ref, $count, $destination ) );
+	}
+
+	/**
+	 * Fetch tags and remote branches from origin.
+	 *
+	 * The remote is named so the result doesn't depend on the current branch: a bare `git fetch`
+	 * uses the current branch's upstream remote. Only remote-tracking refs and tags are updated,
+	 * never the current branch or the working tree, so it is safe from whichever branch is checked out.
+	 *
+	 * A failure only warns: git exits non-zero when a single local tag differs from the remote's
+	 * ("would clobber existing tag") even though every other ref was fetched, and that shouldn't
+	 * block building an unrelated version. A ref that still isn't there fails in resolve_commit().
+	 *
+	 * @param string $repository Repository root.
+	 *
+	 * @return void
+	 */
+	private function fetch( string $repository ): void {
+		WP_CLI::log( '> git fetch --tags origin' );
+
+		$result = Process::create( 'git fetch --tags origin 2>&1', $repository, null )->run();
+
+		if ( 0 !== $result->return_code ) {
+			WP_CLI::warning( sprintf( "`git fetch --tags origin` failed, so the build uses what is already in your repository:\n%s", trim( $result->stdout . "\n" . $result->stderr ) ) );
+		}
 	}
 
 	/**
