@@ -1394,6 +1394,49 @@ describe('TaskForm top slot', () => {
 		await user.click(screen.getByRole('button', { name: 'Keep editing' }));
 	});
 
+	it('changes nothing while saving, even when called from before the save', async () => {
+		const filter = addTopFilter();
+		const { user, mock } = await renderTopForm();
+		// The task is saved only once the test lets it.
+		const answer = global.fetch;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		global.fetch = jest.fn(
+			async (input: RequestInfo | URL, init?: RequestInit) => {
+				if ('POST' === init?.method) {
+					await held;
+				}
+				return answer(input, init);
+			}
+		) as typeof fetch;
+		await user.type(screen.getByLabelText('Title'), 'Pack');
+		await user.type(screen.getByLabelText('Description'), 'Wrap it');
+		// An add-on still holding what it was given before the save.
+		const { setValues } = lastTopArgs(filter);
+
+		await user.click(screen.getByRole('button', { name: 'Create Task' }));
+		expect(
+			screen.getByRole('button', { name: 'Create Task' })
+		).toBeDisabled();
+		act(() =>
+			setValues({
+				title: 'Embroider',
+				description: 'Thread colour: red',
+				status: 11,
+				priority: 21,
+			})
+		);
+
+		expect(screen.getByLabelText('Title')).toHaveValue('Pack');
+		expect(screen.getByLabelText('Description')).toHaveValue('Wrap it');
+		expect(screen.getByLabelText('Status')).toHaveTextContent('todo');
+		expect(screen.getByLabelText('Priority')).toHaveTextContent('low');
+		await act(async () => release());
+		await waitFor(() => expect(posts(mock.calls)).toHaveLength(1));
+	});
+
 	it('tells the add-on a task is added, with no task', async () => {
 		const filter = addTopFilter();
 		await renderTopForm();
