@@ -71,7 +71,7 @@ final class Screen {
 
 		add_meta_box(
 			'wpo-otd-order-meta-box',
-			esc_html__( 'Advanced Order Management', 'out-the-door-order-tasks-workflows-for-woocommerce' ),
+			esc_html__( 'Out the Door', 'out-the-door-order-tasks-workflows-for-woocommerce' ),
 			array( $this, 'render_meta_box' ),
 			$screen_id,
 			'normal',
