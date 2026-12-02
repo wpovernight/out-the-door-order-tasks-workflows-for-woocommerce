@@ -158,6 +158,13 @@ export interface TaskSettingsMode {
 	 * where the title comes from once the settings are used.
 	 */
 	emptyTitle?: string;
+	/**
+	 * What the status's unset choice reads, e.g. where the status comes from
+	 * once the settings are used; "First status column" by default.
+	 */
+	emptyStatus?: string;
+	/** What the priority's unset choice reads; "No priority" by default. */
+	emptyPriority?: string;
 }
 
 interface TaskFormProps {
@@ -643,14 +650,18 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 	// priority as a choice of its own that a set one can go back to, and
 	// saves them rather than a task.
 	if (settings) {
-		statusEmpty = __(
-			'First status column',
-			'out-the-door-order-tasks-workflows-for-woocommerce'
-		);
-		priorityEmpty = __(
-			'No priority',
-			'out-the-door-order-tasks-workflows-for-woocommerce'
-		);
+		statusEmpty =
+			settings.emptyStatus ??
+			__(
+				'First status column',
+				'out-the-door-order-tasks-workflows-for-woocommerce'
+			);
+		priorityEmpty =
+			settings.emptyPriority ??
+			__(
+				'No priority',
+				'out-the-door-order-tasks-workflows-for-woocommerce'
+			);
 		statusOption = settingsStatus;
 		priorityOption = settingsPriority;
 		title = settings.value.title;

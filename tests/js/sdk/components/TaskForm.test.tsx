@@ -87,17 +87,23 @@ const renderForm = async () => {
  * @param props.onSave
  * @param props.readOnly
  * @param props.emptyTitle
+ * @param props.emptyStatus
+ * @param props.emptyPriority
  */
 const OpenSettings = ({
 	value,
 	onSave,
 	readOnly,
 	emptyTitle,
+	emptyStatus,
+	emptyPriority,
 }: {
 	value: TaskSettings;
 	onSave: (value: TaskSettings) => void;
 	readOnly?: boolean;
 	emptyTitle?: string;
+	emptyStatus?: string;
+	emptyPriority?: string;
 }) => {
 	const { openTaskSettings } = useTaskCreation();
 
@@ -111,6 +117,8 @@ const OpenSettings = ({
 					onSave,
 					readOnly,
 					emptyTitle,
+					emptyStatus,
+					emptyPriority,
 					placeholders: <p>{'{order_number}'}</p>,
 				})
 			}
@@ -129,13 +137,15 @@ const OpenSettings = ({
  * @param priorities The priority options it loads.
  * @param fields     The answer to the task fields request.
  * @param emptyTitle What an empty title shows, letting it be left empty.
+ * @param empties    What the unset status and priority read.
  */
 const renderSettings = async (
 	value: TaskSettings,
 	readOnly?: boolean,
 	priorities: FieldOption[] = [option(2, 'Low', 21), option(2, 'High', 22)],
 	fields: MockAnswer = ok(envelope({ status: STATUS_FIELD })),
-	emptyTitle?: string
+	emptyTitle?: string,
+	empties: { emptyStatus?: string; emptyPriority?: string } = {}
 ) => {
 	const mock = mockFetch({
 		'GET /tasks/fields': fields,
@@ -153,6 +163,7 @@ const renderSettings = async (
 				onSave={onSave}
 				readOnly={readOnly}
 				emptyTitle={emptyTitle}
+				{...empties}
 			/>
 		</SidebarModalProvider>
 	);
@@ -541,6 +552,35 @@ describe('TaskForm in settings mode', () => {
 			title: '',
 			description: 'Wrap it',
 		});
+	});
+
+	it('names the unset status and priority as told, and saves neither once chosen', async () => {
+		const { user, onSave } = await renderSettings(
+			{ title: 'Pack', status: 12, priority: 22 },
+			false,
+			undefined,
+			undefined,
+			undefined,
+			{ emptyStatus: 'From template', emptyPriority: 'From template' }
+		);
+
+		await user.click(screen.getByLabelText('Status'));
+		await user.click(screen.getByRole('button', { name: 'From template' }));
+		await user.click(screen.getByLabelText('Priority'));
+		await user.click(screen.getByRole('button', { name: 'From template' }));
+		expect(screen.getByLabelText('Status')).toHaveTextContent(
+			'From template'
+		);
+		expect(screen.getByLabelText('Priority')).toHaveTextContent(
+			'From template'
+		);
+		expect(
+			screen.queryByRole('button', { name: 'First status column' })
+		).not.toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		await panelClosedIn();
+		expect(onSave).toHaveBeenCalledWith({ title: 'Pack' });
 	});
 
 	it("saves an empty title from the prompt's Save when told what an empty one shows", async () => {
