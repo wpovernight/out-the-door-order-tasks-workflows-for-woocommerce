@@ -31,6 +31,25 @@ export async function confirmLeave(): Promise<boolean> {
 }
 
 /**
+ * Run a move away from the screen, such as a tab or view switch, once every
+ * view guarding against being left lets it go: at once when none guards it.
+ *
+ * @param go Moves away from the screen.
+ */
+export function whenMayLeave(go: () => void): void {
+	if (!hasLeaveGuard()) {
+		go();
+		return;
+	}
+
+	void confirmLeave().then((mayLeave) => {
+		if (mayLeave) {
+			go();
+		}
+	});
+}
+
+/**
  * Guard a view against being left while it is active, as with unsaved
  * changes: the order manager's tabs ask the check before they switch, and the
  * browser asks before the page is closed or reloaded.

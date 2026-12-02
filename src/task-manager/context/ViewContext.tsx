@@ -6,7 +6,7 @@ import React, {
 	useState,
 } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { confirmLeave, hasLeaveGuard } from '@sdk';
+import { whenMayLeave } from '@sdk';
 
 // Define all available views.
 export const AVAILABLE_VIEWS = ['kanban', 'calendar', 'archive', 'templates'];
@@ -46,18 +46,7 @@ export const ViewProvider: React.FC<{ children: React.ReactNode }> = ({
 	// Navigate to new view within the task-manager section, once a view
 	// guarding against being left (useLeaveGuard) lets it go.
 	const setView = (newView: View) => {
-		const go = () => navigate(`/task-manager/${newView}`);
-
-		if (!hasLeaveGuard()) {
-			go();
-			return;
-		}
-
-		void confirmLeave().then((mayLeave) => {
-			if (mayLeave) {
-				go();
-			}
-		});
+		whenMayLeave(() => navigate(`/task-manager/${newView}`));
 	};
 
 	return (

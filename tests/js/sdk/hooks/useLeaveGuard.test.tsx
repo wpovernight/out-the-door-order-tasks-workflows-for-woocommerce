@@ -1,6 +1,6 @@
 import React from 'react';
-import { render } from '@testing-library/react';
-import { confirmLeave, hasLeaveGuard, useLeaveGuard } from '@sdk';
+import { render, waitFor } from '@testing-library/react';
+import { confirmLeave, hasLeaveGuard, useLeaveGuard, whenMayLeave } from '@sdk';
 import type { LeaveCheck } from '@sdk';
 
 const Guard = ({ active, ask }: { active: boolean; ask: LeaveCheck }) => {
@@ -63,6 +63,51 @@ describe('useLeaveGuard', () => {
 
 		await expect(confirmLeave()).resolves.toBe(false);
 		expect(later).not.toHaveBeenCalled();
+		unmount();
+	});
+});
+
+describe('whenMayLeave', () => {
+	it('goes at once when nothing guards the screen', () => {
+		const go = jest.fn();
+
+		whenMayLeave(go);
+
+		expect(go).toHaveBeenCalledTimes(1);
+	});
+
+	it('stays when a guard refuses', async () => {
+		const go = jest.fn();
+		const ask = jest.fn(() => false);
+		const { unmount } = render(<Guard active ask={ask} />);
+
+		whenMayLeave(go);
+
+		await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+		await Promise.resolve();
+		expect(go).not.toHaveBeenCalled();
+		unmount();
+	});
+
+	it('goes once the guards let it, not before', async () => {
+		const go = jest.fn();
+		let answer: (mayLeave: boolean) => void = () => undefined;
+		const { unmount } = render(
+			<Guard
+				active
+				ask={() =>
+					new Promise<boolean>((resolve) => {
+						answer = resolve;
+					})
+				}
+			/>
+		);
+
+		whenMayLeave(go);
+		expect(go).not.toHaveBeenCalled();
+
+		answer(true);
+		await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
 		unmount();
 	});
 });
