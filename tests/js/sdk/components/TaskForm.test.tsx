@@ -18,7 +18,17 @@ import type {
 	TaskFormFieldArgs,
 	TaskFormTopArgs,
 	TaskSettings,
+	TaskSettingsMode,
 } from '@sdk';
+
+/** How settings mode lets the title, status and priority be left empty. */
+type SettingsOptions = Pick<
+	TaskSettingsMode,
+	| 'titleOptional'
+	| 'titlePlaceholder'
+	| 'statusEmptyLabel'
+	| 'priorityEmptyLabel'
+>;
 
 const option = (
 	fieldId: number,
@@ -86,25 +96,24 @@ const renderForm = async () => {
  * @param props.value
  * @param props.onSave
  * @param props.readOnly
- * @param props.emptyTitle
- * @param props.emptyStatus
- * @param props.emptyPriority
+ * @param props.titleOptional
+ * @param props.titlePlaceholder
+ * @param props.statusEmptyLabel
+ * @param props.priorityEmptyLabel
  */
 const OpenSettings = ({
 	value,
 	onSave,
 	readOnly,
-	emptyTitle,
-	emptyStatus,
-	emptyPriority,
+	titleOptional,
+	titlePlaceholder,
+	statusEmptyLabel,
+	priorityEmptyLabel,
 }: {
 	value: TaskSettings;
 	onSave: (value: TaskSettings) => void;
 	readOnly?: boolean;
-	emptyTitle?: string;
-	emptyStatus?: string;
-	emptyPriority?: string;
-}) => {
+} & SettingsOptions) => {
 	const { openTaskSettings } = useTaskCreation();
 
 	return (
@@ -116,9 +125,10 @@ const OpenSettings = ({
 					value,
 					onSave,
 					readOnly,
-					emptyTitle,
-					emptyStatus,
-					emptyPriority,
+					titleOptional,
+					titlePlaceholder,
+					statusEmptyLabel,
+					priorityEmptyLabel,
 					placeholders: <p>{'{order_number}'}</p>,
 				})
 			}
@@ -132,22 +142,18 @@ const OpenSettings = ({
  * The form in settings mode, open in its panel. It loads the task fields
  * without waiting for them, for add-on fields only.
  *
- * @param value                 The settings it starts with.
- * @param readOnly              Whether nothing can be changed.
- * @param priorities            The priority options it loads.
- * @param fields                The answer to the task fields request.
- * @param emptyTitle            What an empty title shows, letting it be left empty.
- * @param empties               What the unset status and priority read.
- * @param empties.emptyStatus   The unset status's label.
- * @param empties.emptyPriority The unset priority's label.
+ * @param value      The settings it starts with.
+ * @param readOnly   Whether nothing can be changed.
+ * @param priorities The priority options it loads.
+ * @param fields     The answer to the task fields request.
+ * @param options    How the title, status and priority may be left empty.
  */
 const renderSettings = async (
 	value: TaskSettings,
 	readOnly?: boolean,
 	priorities: FieldOption[] = [option(2, 'Low', 21), option(2, 'High', 22)],
 	fields: MockAnswer = ok(envelope({ status: STATUS_FIELD })),
-	emptyTitle?: string,
-	empties: { emptyStatus?: string; emptyPriority?: string } = {}
+	options: SettingsOptions = {}
 ) => {
 	const mock = mockFetch({
 		'GET /tasks/fields': fields,
@@ -164,8 +170,7 @@ const renderSettings = async (
 				value={value}
 				onSave={onSave}
 				readOnly={readOnly}
-				emptyTitle={emptyTitle}
-				{...empties}
+				{...options}
 			/>
 		</SidebarModalProvider>
 	);
@@ -534,13 +539,53 @@ describe('TaskForm in settings mode', () => {
 		expect(onSave).not.toHaveBeenCalled();
 	});
 
-	it('saves an empty title when told what an empty one shows', async () => {
+	it('keeps the title required when given only its placeholder', async () => {
+		const { user, onSave } = await renderSettings(
+			{ title: '' },
+			false,
+			undefined,
+			undefined,
+			{ titlePlaceholder: 'Pack {order_number}' }
+		);
+
+		expect(screen.getByLabelText('Title')).toHaveAttribute(
+			'placeholder',
+			'Pack {order_number}'
+		);
+		expect(screen.getByLabelText('Title')).toBeRequired();
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(screen.getByLabelText('Title')).toBeInTheDocument();
+		expect(onSave).not.toHaveBeenCalled();
+	});
+
+	it('saves an empty optional title, showing the usual placeholder when given none', async () => {
+		const { user, onSave } = await renderSettings(
+			{ title: '' },
+			false,
+			undefined,
+			undefined,
+			{ titleOptional: true }
+		);
+
+		expect(screen.getByLabelText('Title')).toHaveAttribute(
+			'placeholder',
+			'Write a name for your task.'
+		);
+		expect(screen.getByLabelText('Title')).not.toBeRequired();
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		await panelClosedIn();
+		expect(onSave).toHaveBeenCalledWith({ title: '' });
+	});
+
+	it('saves an empty optional title, showing the placeholder given', async () => {
 		const { user, onSave } = await renderSettings(
 			{ title: '', description: 'Wrap it' },
 			false,
 			undefined,
 			undefined,
-			'Pack {order_number}'
+			{ titleOptional: true, titlePlaceholder: 'Pack {order_number}' }
 		);
 
 		expect(screen.getByLabelText('Title')).toHaveAttribute(
@@ -562,8 +607,10 @@ describe('TaskForm in settings mode', () => {
 			false,
 			undefined,
 			undefined,
-			undefined,
-			{ emptyStatus: 'From template', emptyPriority: 'From template' }
+			{
+				statusEmptyLabel: 'From template',
+				priorityEmptyLabel: 'From template',
+			}
 		);
 
 		await user.click(screen.getByLabelText('Status'));
@@ -585,13 +632,13 @@ describe('TaskForm in settings mode', () => {
 		expect(onSave).toHaveBeenCalledWith({ title: 'Pack' });
 	});
 
-	it("saves an empty title from the prompt's Save when told what an empty one shows", async () => {
+	it("saves an empty optional title from the prompt's Save", async () => {
 		const { user, onSave } = await renderSettings(
 			{ title: 'Pack' },
 			false,
 			undefined,
 			undefined,
-			'From the template'
+			{ titleOptional: true, titlePlaceholder: 'From the template' }
 		);
 
 		await user.clear(screen.getByLabelText('Title'));
