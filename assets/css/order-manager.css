@@ -100,7 +100,7 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     cursor: not-allowed;
 }
 
-#wpo-otd-order-manager .automations-icon {
+#wpo-otd-order-manager .wpo-otd-mask-icon {
     display: inline-block;
     flex: 0 0 auto;
     background-color: currentColor;
@@ -139,7 +139,7 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     border-color: var(--wpo-otd-border-light);
 }
 
-#wpo-otd-order-manager .automations-rules {
+#wpo-otd-order-manager .wpo-otd-list-card {
     margin: 0;
     padding: 0;
     list-style: none;

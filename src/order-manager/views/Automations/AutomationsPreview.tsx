@@ -64,7 +64,7 @@ export const AutomationsPreview = () => {
 								{...hintProps}
 							>
 								<span
-									className="automations-icon automations-new-rule-icon"
+									className="wpo-otd-mask-icon automations-new-rule-icon"
 									aria-hidden="true"
 								/>
 								{__(
@@ -76,7 +76,7 @@ export const AutomationsPreview = () => {
 					</ProHint>
 				</div>
 			</div>
-			<ul className="automations-rules">
+			<ul className="wpo-otd-list-card">
 				{getExampleRules().map((rule) => (
 					<ExampleRuleRow key={rule.id} rule={rule} />
 				))}

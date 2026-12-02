@@ -94,7 +94,7 @@ export const ExampleRuleRow = ({ rule }: { rule: ExampleRule }) => {
 						>
 							{index > 0 && chip.type !== 'more' && (
 								<span
-									className="automations-icon automations-chip-arrow"
+									className="wpo-otd-mask-icon automations-chip-arrow"
 									aria-hidden="true"
 								/>
 							)}

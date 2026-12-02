@@ -15,7 +15,7 @@ import { getExampleTemplates, type ExampleTemplate } from './exampleTemplates';
 const ExampleTemplateRow = ({ template }: { template: ExampleTemplate }) => (
 	<li className="task-templates-row">
 		<span
-			className="automations-icon task-templates-handle"
+			className="wpo-otd-mask-icon task-templates-handle"
 			aria-hidden="true"
 		/>
 		<h4 className="task-templates-name">
@@ -124,7 +124,7 @@ export const TemplatesPreview = () => {
 					)}
 				</ProHint>
 			</div>
-			<ul className="automations-rules task-templates-list">
+			<ul className="wpo-otd-list-card task-templates-list">
 				{getExampleTemplates().map((template) => (
 					<ExampleTemplateRow key={template.id} template={template} />
 				))}

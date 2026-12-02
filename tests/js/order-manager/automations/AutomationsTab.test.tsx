@@ -156,7 +156,7 @@ describe('Automations tab', () => {
 		const expectDecorative = (selector: string, count: number) => {
 			expect(icons(selector)).toHaveLength(count);
 			for (const icon of icons(selector)) {
-				expect(icon).toHaveClass('automations-icon');
+				expect(icon).toHaveClass('wpo-otd-mask-icon');
 				expect(icon).toHaveAttribute('aria-hidden', 'true');
 				expect(icon).toBeEmptyDOMElement();
 			}
@@ -393,7 +393,7 @@ describe('Automations tab', () => {
 	it('gives the rows nothing clickable but their toggle', () => {
 		renderPage();
 
-		const rows = document.querySelectorAll('.automations-rules > li');
+		const rows = document.querySelectorAll('.wpo-otd-list-card > li');
 		expect(rows).toHaveLength(3);
 
 		for (const row of Array.from(rows)) {

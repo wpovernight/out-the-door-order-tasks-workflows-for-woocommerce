@@ -23,7 +23,7 @@ export const ProCard = ({ title, text }: ProCardProps) => {
 		<section className="wpo-otd-pro-card" aria-labelledby={titleId}>
 			<h3 id={titleId} className="wpo-otd-pro-card-title">
 				<span
-					className="automations-icon wpo-otd-pro-card-lock"
+					className="wpo-otd-mask-icon wpo-otd-pro-card-lock"
 					aria-hidden="true"
 				/>
 				{title}
@@ -53,7 +53,7 @@ export const ProCard = ({ title, text }: ProCardProps) => {
 					)
 				)}
 				<span
-					className="automations-icon wpo-otd-pro-card-link-arrow"
+					className="wpo-otd-mask-icon wpo-otd-pro-card-link-arrow"
 					aria-hidden="true"
 				/>
 				<span className="screen-reader-text">
