@@ -132,12 +132,14 @@ const OpenSettings = ({
  * The form in settings mode, open in its panel. It loads the task fields
  * without waiting for them, for add-on fields only.
  *
- * @param value      The settings it starts with.
- * @param readOnly   Whether nothing can be changed.
- * @param priorities The priority options it loads.
- * @param fields     The answer to the task fields request.
- * @param emptyTitle What an empty title shows, letting it be left empty.
- * @param empties    What the unset status and priority read.
+ * @param value                 The settings it starts with.
+ * @param readOnly              Whether nothing can be changed.
+ * @param priorities            The priority options it loads.
+ * @param fields                The answer to the task fields request.
+ * @param emptyTitle            What an empty title shows, letting it be left empty.
+ * @param empties               What the unset status and priority read.
+ * @param empties.emptyStatus   The unset status's label.
+ * @param empties.emptyPriority The unset priority's label.
  */
 const renderSettings = async (
 	value: TaskSettings,
