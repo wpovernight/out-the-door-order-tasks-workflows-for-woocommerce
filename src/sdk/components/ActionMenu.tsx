@@ -17,6 +17,8 @@ export interface ActionMenuItem {
 	label: string;
 	/** A line under the label saying what it does. */
 	description?: string;
+	/** What the choice is, shown on hover and read after its label. */
+	hint?: string;
 	/** Drawn as a destructive choice, such as Delete. */
 	danger?: boolean;
 	onSelect: () => void;
@@ -234,13 +236,19 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
 								{heading}
 							</li>
 						)}
-						{items.map((item) => (
+						{items.map((item, index) => (
 							<li key={item.key} role="none">
 								<button
 									type="button"
 									role="menuitem"
 									className={
 										item.danger ? 'is-danger' : undefined
+									}
+									title={item.hint}
+									aria-describedby={
+										item.hint
+											? `${menuId}-hint-${index}`
+											: undefined
 									}
 									onClick={() => choose(item)}
 								>
@@ -250,6 +258,14 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
 									{item.description && (
 										<span className="wpo-otd-action-menu-description">
 											{item.description}
+										</span>
+									)}
+									{item.hint && (
+										<span
+											id={`${menuId}-hint-${index}`}
+											hidden
+										>
+											{item.hint}
 										</span>
 									)}
 								</button>

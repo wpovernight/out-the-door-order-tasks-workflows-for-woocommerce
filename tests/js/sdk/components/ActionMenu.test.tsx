@@ -72,6 +72,42 @@ describe('ActionMenu', () => {
 		);
 	});
 
+	it('shows a choice’s hint on hover and gives it as its description, and leaves a choice without one plain', async () => {
+		const user = userEvent.setup();
+		render(
+			<ActionMenu
+				label="Insert variable"
+				items={[
+					{
+						key: 'order_id',
+						label: '{order_id}',
+						hint: 'Order ID',
+						onSelect: jest.fn(),
+					},
+					{ key: 'plain', label: 'Plain', onSelect: jest.fn() },
+				]}
+			/>
+		);
+
+		await user.click(
+			screen.getByRole('button', { name: 'Insert variable' })
+		);
+
+		const hinted = screen.getByRole('menuitem', { name: '{order_id}' });
+		expect(hinted).toHaveAttribute('title', 'Order ID');
+		expect(hinted).toHaveAccessibleDescription('Order ID');
+		const described = document.getElementById(
+			hinted.getAttribute('aria-describedby') ?? ''
+		);
+		expect(described).toHaveTextContent('Order ID');
+		expect(hinted).toContainElement(described);
+
+		const plain = screen.getByRole('menuitem', { name: 'Plain' });
+		expect(plain).not.toHaveAttribute('title');
+		expect(plain).not.toHaveAttribute('aria-describedby');
+		expect(plain).toHaveAccessibleDescription('');
+	});
+
 	it('runs a choice, closes and gives focus back to the button', async () => {
 		const user = userEvent.setup();
 		const onSelect = jest.fn();
