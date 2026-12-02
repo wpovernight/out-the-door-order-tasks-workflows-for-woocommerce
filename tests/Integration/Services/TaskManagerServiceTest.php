@@ -259,6 +259,63 @@ class TaskManagerServiceTest extends IntegrationTestCase {
 		$this->assertSame( '2020-01-01 00:00:00', $this->field_value( $task['id'], DefaultTaskFields::DONE_DATE ) );
 	}
 
+	public function test_a_new_tasks_description_is_filtered_then_sanitized_and_cut_to_fit(): void {
+		add_filter(
+			'wpo_otd_new_task_description',
+			static fn( string $description ): string => $description . "\n<b>Filled</b> " . str_repeat( 'é', 40000 )
+		);
+
+		$task = $this->service->create_task( 'Pack', 'Sent' );
+
+		$this->assertSame( "Sent\nFilled " . str_repeat( 'é', 32761 ), $task['description'] );
+	}
+
+	public function test_the_description_filter_gets_the_field_values_by_field_id_status_included(): void {
+		$seen = null;
+		add_filter(
+			'wpo_otd_new_task_description',
+			static function ( string $description, array $field_values ) use ( &$seen ): string {
+				$seen = $field_values;
+
+				return $description;
+			},
+			10,
+			2
+		);
+		add_filter(
+			'wpo_otd_task_set_field_value',
+			static fn( $value, $field ) => DefaultTaskFields::ORDER === $field->id ? array( '7', '9' ) : $value,
+			10,
+			2
+		);
+
+		$this->service->create_task(
+			'Pack',
+			'',
+			array( array( 'field_id' => DefaultTaskFields::ORDER, 'field_slug' => 'order', 'value' => '7' ) )
+		);
+
+		$this->assertSame( array( '7', '9' ), $seen[ DefaultTaskFields::ORDER ], 'As the field value filter left it.' );
+		$this->assertSame( $this->status_option_id( 'not_started' ), $seen[ DefaultTaskFields::STATUS ] );
+	}
+
+	public function test_a_description_filter_result_that_is_not_a_string_keeps_the_description(): void {
+		add_filter( 'wpo_otd_new_task_description', '__return_null' );
+
+		$task = $this->service->create_task( 'Pack', 'As sent' );
+
+		$this->assertSame( 'As sent', $task['description'] );
+	}
+
+	public function test_updating_a_task_does_not_run_the_new_task_description_filter(): void {
+		$id = $this->create_task( 'Old', $this->status_option_id( 'not_started' ) );
+		add_filter( 'wpo_otd_new_task_description', static fn(): string => 'Filtered' );
+
+		$task = $this->service->update_task( $id, array( 'description' => 'Edited' ) );
+
+		$this->assertSame( 'Edited', $task['description'] );
+	}
+
 	public function test_create_task_fires_an_action_with_the_full_task(): void {
 		$fired = array();
 		add_action(

@@ -211,7 +211,8 @@ final class TaskManagerService {
 	/**
 	 * Create a new Task.
 	 *
-	 * The title and description are sanitized, then cut to what their columns hold.
+	 * The title and description are sanitized, then cut to what their columns hold. The description passes through
+	 * the wpo_otd_new_task_description filter first, once the field values are known.
 	 *
 	 * Each field value names its field by 'field_id'; a list stores one value per item, in its order. Values for a
 	 * field that exists pass through the wpo_otd_task_set_field_value filter first: when it refuses any, nothing is
@@ -276,6 +277,22 @@ final class TaskManagerService {
 
 			$status_id                                       = $first_status->id;
 			$field_values_array[ DefaultTaskFields::STATUS ] = $status_id;
+		}
+
+		/**
+		 * Filters a new task's description before it is sanitized and saved, such as to fill in details of the order
+		 * it is linked to. Runs only when a task is created, never when one is updated. The result is sanitized and cut
+		 * to fit as the description always is; a result that is not a string keeps the description as sent.
+		 *
+		 * @param string            $description  The description as sent.
+		 * @param array<int, mixed> $field_values The task's field values by field ID, as wpo_otd_task_set_field_value
+		 *                                        left them, its status included; a field with several values holds
+		 *                                        them as a list, such as the orders the task is linked to.
+		 */
+		$filtered_description = apply_filters( 'wpo_otd_new_task_description', $description, $field_values_array );
+
+		if ( is_string( $filtered_description ) ) {
+			$description = $filtered_description;
 		}
 
 		$task_data = array(
