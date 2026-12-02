@@ -86,15 +86,18 @@ const renderForm = async () => {
  * @param props.value
  * @param props.onSave
  * @param props.readOnly
+ * @param props.emptyTitle
  */
 const OpenSettings = ({
 	value,
 	onSave,
 	readOnly,
+	emptyTitle,
 }: {
 	value: TaskSettings;
 	onSave: (value: TaskSettings) => void;
 	readOnly?: boolean;
+	emptyTitle?: string;
 }) => {
 	const { openTaskSettings } = useTaskCreation();
 
@@ -107,6 +110,7 @@ const OpenSettings = ({
 					value,
 					onSave,
 					readOnly,
+					emptyTitle,
 					placeholders: <p>{'{order_number}'}</p>,
 				})
 			}
@@ -124,12 +128,14 @@ const OpenSettings = ({
  * @param readOnly   Whether nothing can be changed.
  * @param priorities The priority options it loads.
  * @param fields     The answer to the task fields request.
+ * @param emptyTitle What an empty title shows, letting it be left empty.
  */
 const renderSettings = async (
 	value: TaskSettings,
 	readOnly?: boolean,
 	priorities: FieldOption[] = [option(2, 'Low', 21), option(2, 'High', 22)],
-	fields: MockAnswer = ok(envelope({ status: STATUS_FIELD }))
+	fields: MockAnswer = ok(envelope({ status: STATUS_FIELD })),
+	emptyTitle?: string
 ) => {
 	const mock = mockFetch({
 		'GET /tasks/fields': fields,
@@ -142,7 +148,12 @@ const renderSettings = async (
 	const onSave = jest.fn();
 	const view = renderWithProviders(
 		<SidebarModalProvider>
-			<OpenSettings value={value} onSave={onSave} readOnly={readOnly} />
+			<OpenSettings
+				value={value}
+				onSave={onSave}
+				readOnly={readOnly}
+				emptyTitle={emptyTitle}
+			/>
 		</SidebarModalProvider>
 	);
 
@@ -495,6 +506,60 @@ describe('TaskForm in settings mode', () => {
 		await panelClosedIn();
 		expect(onSave).toHaveBeenCalledTimes(1);
 		expect(onSave).toHaveBeenCalledWith({ title: 'Pack it' });
+	});
+
+	it('keeps the panel open when Save finds the title empty', async () => {
+		const { user, onSave } = await renderSettings({ title: '' });
+
+		expect(screen.getByLabelText('Title')).toHaveAttribute(
+			'placeholder',
+			'Write a name for your task.'
+		);
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		expect(screen.getByLabelText('Title')).toBeInTheDocument();
+		expect(onSave).not.toHaveBeenCalled();
+	});
+
+	it('saves an empty title when told what an empty one shows', async () => {
+		const { user, onSave } = await renderSettings(
+			{ title: '', description: 'Wrap it' },
+			false,
+			undefined,
+			undefined,
+			'Pack {order_number}'
+		);
+
+		expect(screen.getByLabelText('Title')).toHaveAttribute(
+			'placeholder',
+			'Pack {order_number}'
+		);
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+
+		await panelClosedIn();
+		expect(onSave).toHaveBeenCalledWith({
+			title: '',
+			description: 'Wrap it',
+		});
+	});
+
+	it("saves an empty title from the prompt's Save when told what an empty one shows", async () => {
+		const { user, onSave } = await renderSettings(
+			{ title: 'Pack' },
+			false,
+			undefined,
+			undefined,
+			'From the template'
+		);
+
+		await user.clear(screen.getByLabelText('Title'));
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+		await promptButtons();
+		const dialog = document.querySelector('dialog') as HTMLElement;
+		await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+		await panelClosedIn();
+		expect(onSave).toHaveBeenCalledWith({ title: '' });
 	});
 
 	it("keeps the panel open when the prompt's Save finds the title empty", async () => {

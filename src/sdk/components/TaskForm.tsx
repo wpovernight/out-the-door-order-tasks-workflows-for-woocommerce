@@ -153,6 +153,11 @@ export interface TaskSettingsMode {
 	placeholders?: React.ReactNode;
 	/** Every field disabled, and only Close. */
 	readOnly?: boolean;
+	/**
+	 * Lets the title be left empty, shown in its place while it is, e.g.
+	 * where the title comes from once the settings are used.
+	 */
+	emptyTitle?: string;
 }
 
 interface TaskFormProps {
@@ -954,11 +959,14 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							className="wpo-otd-input"
 							defaultValue={title}
 							maxLength={settings ? 255 : undefined}
-							placeholder={__(
-								'Write a name for your task.',
-								'out-the-door-order-tasks-workflows-for-woocommerce'
-							)}
-							required
+							placeholder={
+								settings?.emptyTitle ??
+								__(
+									'Write a name for your task.',
+									'out-the-door-order-tasks-workflows-for-woocommerce'
+								)
+							}
+							required={undefined === settings?.emptyTitle}
 						/>
 					</div>
 				</div>
