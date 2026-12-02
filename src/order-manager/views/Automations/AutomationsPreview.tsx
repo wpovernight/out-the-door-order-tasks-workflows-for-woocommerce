@@ -3,8 +3,8 @@ import { __ } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
 import { getExampleRules } from './exampleRules';
 import { ExampleRuleRow } from './components/ExampleRuleRow';
-import { ProCard } from './components/ProCard';
-import { ProHint } from './components/ProHint';
+import { ProCard } from '@orderManager/components/upsell/ProCard';
+import { ProHint } from '@orderManager/components/upsell/ProHint';
 
 /**
  * A read-only preview of automation rules: three examples and the Pro card.
@@ -103,7 +103,18 @@ export const AutomationsPreview = () => {
 					)}
 				</p>
 			</div>
-			{showUpsell !== false && <ProCard />}
+			{showUpsell !== false && (
+				<ProCard
+					title={__(
+						'Rules',
+						'out-the-door-order-tasks-workflows-for-woocommerce'
+					)}
+					text={__(
+						'Build your own rules from your orders, products, customers and tasks. Set them up once and they run on their own.',
+						'out-the-door-order-tasks-workflows-for-woocommerce'
+					)}
+				/>
+			)}
 		</div>
 	);
 };

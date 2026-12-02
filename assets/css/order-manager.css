@@ -232,7 +232,7 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     font-weight: 500;
 }
 
-#wpo-otd-order-manager .automations-example-badge {
+#wpo-otd-order-manager .wpo-otd-example-badge {
     background: #FFF1F3;
     color: #C01048;
     font-weight: 500;
@@ -303,14 +303,14 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     color: var(--wpo-otd-text-gray);
 }
 
-#wpo-otd-order-manager .automations-pro-card {
+#wpo-otd-order-manager .wpo-otd-pro-card {
     padding: 1.6em 1.8em;
     border: 1px solid var(--wpo-otd-border-light);
     border-radius: var(--wpo-otd-radius-l);
     background: var(--wpo-otd-bg-gray-alt);
 }
 
-#wpo-otd-order-manager .automations-pro-card-title {
+#wpo-otd-order-manager .wpo-otd-pro-card-title {
     display: flex;
     align-items: center;
     gap: 0.5em;
@@ -319,7 +319,7 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     font-weight: 600;
 }
 
-#wpo-otd-order-manager .automations-pro-card-lock {
+#wpo-otd-order-manager .wpo-otd-pro-card-lock {
     width: 16px;
     height: 21px;
     color: var(--wpo-otd-purple-primary);
@@ -331,7 +331,7 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     -webkit-mask-position: -4px -1px;
 }
 
-#wpo-otd-order-manager .automations-pro-badge {
+#wpo-otd-order-manager .wpo-otd-pro-badge {
     padding: 1px 8px;
     border: 1px solid var(--wpo-otd-purple-primary);
     border-radius: var(--wpo-otd-radius-xl);
@@ -340,13 +340,13 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     font-weight: 500;
 }
 
-#wpo-otd-order-manager .automations-pro-card-text {
+#wpo-otd-order-manager .wpo-otd-pro-card-text {
     margin: 0 0 1em;
     color: var(--wpo-otd-text-gray);
     font-size: 1.15em;
 }
 
-#wpo-otd-order-manager .automations-pro-card-link {
+#wpo-otd-order-manager .wpo-otd-pro-card-link {
     display: inline-flex;
     align-items: center;
     gap: 0.6em;
@@ -356,24 +356,24 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     text-decoration: none;
 }
 
-#wpo-otd-order-manager .automations-pro-card-link-arrow {
+#wpo-otd-order-manager .wpo-otd-pro-card-link-arrow {
     width: 12px;
     height: 12px;
     mask-image: var(--wpo-otd-icon-external-link);
     -webkit-mask-image: var(--wpo-otd-icon-external-link);
 }
 
-#wpo-otd-order-manager .automations-pro-card-link:hover,
-#wpo-otd-order-manager .automations-pro-card-link:focus {
+#wpo-otd-order-manager .wpo-otd-pro-card-link:hover,
+#wpo-otd-order-manager .wpo-otd-pro-card-link:focus {
     text-decoration: underline;
 }
 
-#wpo-otd-order-manager .automations-pro-hint {
+#wpo-otd-order-manager .wpo-otd-pro-hint {
     position: relative;
     display: inline-flex;
 }
 
-#wpo-otd-order-manager .automations-pro-hint-bubble {
+#wpo-otd-order-manager .wpo-otd-pro-hint-bubble {
     position: absolute;
     top: calc(100% + 6px);
     left: 50%;
@@ -392,7 +392,7 @@ body.woocommerce_page_wpo_otd_order_manager #wpcontent {
     transition: opacity var(--wpo-otd-transition-fast);
 }
 
-#wpo-otd-order-manager .automations-pro-hint-bubble.is-visible {
+#wpo-otd-order-manager .wpo-otd-pro-hint-bubble.is-visible {
     visibility: visible;
     opacity: 1;
 }

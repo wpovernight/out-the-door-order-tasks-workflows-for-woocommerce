@@ -1,7 +1,7 @@
 import React from 'react';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import type { ExampleRule } from '../exampleRules';
-import { ProHint } from './ProHint';
+import { ProHint } from '@orderManager/components/upsell/ProHint';
 
 type ChipType = 'trigger' | 'condition' | 'action' | 'more';
 
@@ -79,7 +79,7 @@ export const ExampleRuleRow = ({ rule }: { rule: ExampleRule }) => {
 			<div className="automations-rule-body">
 				<h4 className="automations-rule-title">
 					{rule.title}
-					<span className="wpo-otd-tag automations-example-badge">
+					<span className="wpo-otd-tag wpo-otd-example-badge">
 						{__(
 							'Example',
 							'out-the-door-order-tasks-workflows-for-woocommerce'

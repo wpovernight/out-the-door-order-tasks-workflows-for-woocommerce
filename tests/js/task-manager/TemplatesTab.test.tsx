@@ -7,7 +7,7 @@ import Page from '@orderManager/components/Page';
 import { TabProvider } from '@orderManager/context/TabContext';
 import { AVAILABLE_VIEWS } from '@taskManager/context/ViewContext';
 import { TemplatesView } from '@taskManager/views/Templates/TemplatesView';
-import { PRO_UPSELL_URL } from '@orderManager/views/Automations/constants';
+import { PRO_UPSELL_URL } from '@orderManager/components/upsell/constants';
 
 const HINT = 'Available in Pro';
 

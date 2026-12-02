@@ -1,12 +1,12 @@
 import React, { useId } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
-import { PRO_UPSELL_URL } from '../constants';
+import { PRO_UPSELL_URL } from './constants';
 
 interface ProCardProps {
-	/** The feature Pro adds; Rules by default. */
-	title?: string;
-	/** What Pro lets people do with it; the text about rules by default. */
-	text?: string;
+	/** The feature Pro adds. */
+	title: string;
+	/** What Pro lets people do with it. */
+	text: string;
 }
 
 /**
@@ -20,33 +20,23 @@ export const ProCard = ({ title, text }: ProCardProps) => {
 	const titleId = useId();
 
 	return (
-		<section className="automations-pro-card" aria-labelledby={titleId}>
-			<h3 id={titleId} className="automations-pro-card-title">
+		<section className="wpo-otd-pro-card" aria-labelledby={titleId}>
+			<h3 id={titleId} className="wpo-otd-pro-card-title">
 				<span
-					className="automations-icon automations-pro-card-lock"
+					className="automations-icon wpo-otd-pro-card-lock"
 					aria-hidden="true"
 				/>
-				{title ??
-					__(
-						'Rules',
-						'out-the-door-order-tasks-workflows-for-woocommerce'
-					)}
-				<span className="automations-pro-badge">
+				{title}
+				<span className="wpo-otd-pro-badge">
 					{__(
 						'Pro',
 						'out-the-door-order-tasks-workflows-for-woocommerce'
 					)}
 				</span>
 			</h3>
-			<p className="automations-pro-card-text">
-				{text ??
-					__(
-						'Build your own rules from your orders, products, customers and tasks. Set them up once and they run on their own.',
-						'out-the-door-order-tasks-workflows-for-woocommerce'
-					)}
-			</p>
+			<p className="wpo-otd-pro-card-text">{text}</p>
 			<a
-				className="automations-pro-card-link"
+				className="wpo-otd-pro-card-link"
 				href={PRO_UPSELL_URL}
 				target="_blank"
 				rel="noopener noreferrer"
@@ -63,7 +53,7 @@ export const ProCard = ({ title, text }: ProCardProps) => {
 					)
 				)}
 				<span
-					className="automations-icon automations-pro-card-link-arrow"
+					className="automations-icon wpo-otd-pro-card-link-arrow"
 					aria-hidden="true"
 				/>
 				<span className="screen-reader-text">

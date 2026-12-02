@@ -7,8 +7,8 @@ import { renderWithProviders } from '@otd-test-utils';
 import Page from '@orderManager/components/Page';
 import { CORE_TABS, TabProvider } from '@orderManager/context/TabContext';
 import { AutomationsView } from '@orderManager/views/Automations/AutomationsView';
-import { ProCard } from '@orderManager/views/Automations/components/ProCard';
-import { PRO_UPSELL_URL } from '@orderManager/views/Automations/constants';
+import { ProCard } from '@orderManager/components/upsell/ProCard';
+import { PRO_UPSELL_URL } from '@orderManager/components/upsell/constants';
 
 const HINT = 'Available in Pro';
 
@@ -164,8 +164,8 @@ describe('Automations tab', () => {
 
 		expectDecorative('.automations-new-rule-icon', 1);
 		expectDecorative('.automations-chip-arrow', 5);
-		expectDecorative('.automations-pro-card-lock', 1);
-		expectDecorative('.automations-pro-card-link-arrow', 1);
+		expectDecorative('.wpo-otd-pro-card-lock', 1);
+		expectDecorative('.wpo-otd-pro-card-link-arrow', 1);
 
 		expect(
 			screen.getByRole('button', { name: 'New rule' })
@@ -427,7 +427,7 @@ describe('Automations tab', () => {
 	it('labels each Pro card by its own title, with the title and text it is given', () => {
 		renderWithProviders(
 			<>
-				<ProCard />
+				<ProCard title="Rules" text="Build rules." />
 				<ProCard
 					title="Task templates"
 					text="Start tasks from templates."

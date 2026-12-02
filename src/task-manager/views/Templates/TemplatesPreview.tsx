@@ -1,8 +1,8 @@
 import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import { applyFilters } from '@wordpress/hooks';
-import { ProCard } from '@orderManager/views/Automations/components/ProCard';
-import { ProHint } from '@orderManager/views/Automations/components/ProHint';
+import { ProCard } from '@orderManager/components/upsell/ProCard';
+import { ProHint } from '@orderManager/components/upsell/ProHint';
 import { getExampleTemplates, type ExampleTemplate } from './exampleTemplates';
 
 /**
@@ -20,7 +20,7 @@ const ExampleTemplateRow = ({ template }: { template: ExampleTemplate }) => (
 		/>
 		<h4 className="task-templates-name">
 			{template.name}
-			<span className="wpo-otd-tag automations-example-badge">
+			<span className="wpo-otd-tag wpo-otd-example-badge">
 				{__(
 					'Example',
 					'out-the-door-order-tasks-workflows-for-woocommerce'

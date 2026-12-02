@@ -69,8 +69,8 @@ test('the Automations tab previews example rules and Pro', async ({
 	const icons = [
 		{ selector: '.automations-new-rule-icon', width: 14, height: 14 },
 		{ selector: '.automations-chip-arrow', width: 14, height: 14 },
-		{ selector: '.automations-pro-card-lock', width: 16, height: 21 },
-		{ selector: '.automations-pro-card-link-arrow', width: 12, height: 12 },
+		{ selector: '.wpo-otd-pro-card-lock', width: 16, height: 21 },
+		{ selector: '.wpo-otd-pro-card-link-arrow', width: 12, height: 12 },
 	];
 	for (const { selector, width, height } of icons) {
 		const icon = page.locator(selector).first();

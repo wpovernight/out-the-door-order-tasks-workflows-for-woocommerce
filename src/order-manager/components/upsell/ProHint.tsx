@@ -47,7 +47,7 @@ export const ProHint = ({
 	const isVisible = (isHovered || isFocused) && !isDismissed;
 
 	return (
-		<Holder className={`automations-pro-hint ${className}`.trim()}>
+		<Holder className={`wpo-otd-pro-hint ${className}`.trim()}>
 			{children({
 				'aria-describedby': hintId,
 				'aria-disabled': true,
@@ -70,7 +70,7 @@ export const ProHint = ({
 			<span
 				id={hintId}
 				role="tooltip"
-				className={`automations-pro-hint-bubble${
+				className={`wpo-otd-pro-hint-bubble${
 					isVisible ? ' is-visible' : ''
 				}`}
 			>
