@@ -39,3 +39,21 @@ describe.each(['--wpo-otd-icon-warning-inline', '--wpo-otd-icon-info'])(
 		});
 	}
 );
+
+describe('--wpo-otd-icon-insert-variable', () => {
+	const svg = iconSvg('--wpo-otd-icon-insert-variable');
+
+	it('is a 19 by 12 SVG, for use beside a line of text', () => {
+		expect(svg).toMatch(
+			/^<svg width="19" height="12" viewBox="0 0 19 12" [^>]*>/
+		);
+		expect(svg).toMatch(/<\/svg>\n?$/);
+	});
+
+	it('is one stroked line with round ends, so a mask can colour it', () => {
+		expect(Array.from(svg.matchAll(/<path /g))).toHaveLength(1);
+		expect(svg).toMatch(
+			/<path [^>]*stroke-width="[\d.]+" stroke-linecap="round" stroke-linejoin="round" stroke="#[0-9A-F]{6}"\/>/i
+		);
+	});
+});
