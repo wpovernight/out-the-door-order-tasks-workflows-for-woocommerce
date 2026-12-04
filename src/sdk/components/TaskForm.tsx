@@ -681,31 +681,26 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 	};
 	fieldOptionsRef.current = fieldOptions;
 	const shownOption = (
-		slug: keyof PickedOptions
+		slug: keyof PickedOptions,
+		held: PickedOptions
 	): FieldOption | undefined => {
-		const option = pickedRef.current[slug];
+		const option = held[slug];
 		if (null === option) {
 			return undefined;
 		}
 		return option ?? defaultOptionsRef.current[slug];
 	};
-	const shownStatus =
-		null === picked.status ? undefined : (picked.status ?? statusOption);
-	const shownPriority =
-		null === picked.priority
-			? undefined
-			: (picked.priority ?? priorityOption);
 
 	const getValues = (): TaskFormValues => {
 		const values: TaskFormValues = {
 			title: titleRef.current?.value ?? '',
 			description: descriptionRef.current?.value ?? '',
 		};
-		const status = shownOption('status');
+		const status = shownOption('status', pickedRef.current);
 		if (status) {
 			values.status = status.id;
 		}
-		const priority = shownOption('priority');
+		const priority = shownOption('priority', pickedRef.current);
 		if (priority) {
 			values.priority = priority.id;
 		}
@@ -901,7 +896,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							options={fieldOptions.status}
 							id="status"
 							name="field_status"
-							selected={shownStatus}
+							selected={shownOption('status', picked)}
 							onChange={(option) => {
 								pick('status', option);
 								handleFormChange();
@@ -925,7 +920,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 							options={fieldOptions?.priority || []}
 							id="priority"
 							name="field_priority"
-							selected={shownPriority}
+							selected={shownOption('priority', picked)}
 							onChange={(option) => {
 								pick('priority', option);
 								handleFormChange();
