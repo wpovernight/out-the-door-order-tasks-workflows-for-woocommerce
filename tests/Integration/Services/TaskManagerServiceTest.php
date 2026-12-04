@@ -261,7 +261,7 @@ class TaskManagerServiceTest extends IntegrationTestCase {
 
 	public function test_a_new_tasks_description_is_filtered_then_sanitized_and_cut_to_fit(): void {
 		add_filter(
-			'wpo_otd_new_task_description',
+			'wpo_otd_task_create_description',
 			static fn( string $description ): string => $description . "\n<b>Filled</b> " . str_repeat( 'é', 40000 )
 		);
 
@@ -273,7 +273,7 @@ class TaskManagerServiceTest extends IntegrationTestCase {
 	public function test_the_description_filter_gets_the_field_values_by_field_id_status_included(): void {
 		$seen = null;
 		add_filter(
-			'wpo_otd_new_task_description',
+			'wpo_otd_task_create_description',
 			static function ( string $description, array $field_values ) use ( &$seen ): string {
 				$seen = $field_values;
 
@@ -300,7 +300,7 @@ class TaskManagerServiceTest extends IntegrationTestCase {
 	}
 
 	public function test_a_description_filter_result_that_is_not_a_string_keeps_the_description(): void {
-		add_filter( 'wpo_otd_new_task_description', '__return_null' );
+		add_filter( 'wpo_otd_task_create_description', '__return_null' );
 
 		$task = $this->service->create_task( 'Pack', 'As sent' );
 
@@ -309,7 +309,7 @@ class TaskManagerServiceTest extends IntegrationTestCase {
 
 	public function test_updating_a_task_does_not_run_the_new_task_description_filter(): void {
 		$id = $this->create_task( 'Old', $this->status_option_id( 'not_started' ) );
-		add_filter( 'wpo_otd_new_task_description', static fn(): string => 'Filtered' );
+		add_filter( 'wpo_otd_task_create_description', static fn(): string => 'Filtered' );
 
 		$task = $this->service->update_task( $id, array( 'description' => 'Edited' ) );
 
