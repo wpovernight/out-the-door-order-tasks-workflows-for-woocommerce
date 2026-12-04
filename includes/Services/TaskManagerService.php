@@ -211,8 +211,7 @@ final class TaskManagerService {
 	/**
 	 * Create a new Task.
 	 *
-	 * The title and description are sanitized, then cut to what their columns hold. The description passes through
-	 * the wpo_otd_task_create_description filter first, once the field values are known.
+	 * The title and description are sanitized, then cut to what their columns hold.
 	 *
 	 * Each field value names its field by 'field_id'; a list stores one value per item, in its order. Values for a
 	 * field that exists pass through the wpo_otd_task_set_field_value filter first: when it refuses any, nothing is
