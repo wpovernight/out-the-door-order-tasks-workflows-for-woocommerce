@@ -19,9 +19,6 @@ const viewLabels: Record<string, string> = {
 	),
 };
 
-/** Views that list no tasks, so the task search has nothing to filter. */
-const VIEWS_WITHOUT_SEARCH = ['templates'];
-
 export default function Header() {
 	const { view, setView, searchQuery, setSearchQuery } = useView();
 	const { openCreateTaskModal } = useTaskCreation();
@@ -60,7 +57,7 @@ export default function Header() {
 			</nav>
 
 			<div className="header-actions">
-				{!VIEWS_WITHOUT_SEARCH.includes(view) && (
+				{'templates' !== view && (
 					<div className="header-search">
 						<label htmlFor="header-search-input">
 							<span className="screen-reader-text">
