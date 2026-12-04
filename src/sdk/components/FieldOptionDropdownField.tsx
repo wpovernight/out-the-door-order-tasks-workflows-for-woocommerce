@@ -18,6 +18,8 @@ interface DropdownProps {
 	emptyLabel?: string;
 	/** Called when the choice of no option is picked. */
 	onClear?: () => void;
+	/** Ids of the help or error text that describes the field. */
+	describedBy?: string;
 }
 
 export const FieldOptionDropdown: React.FC<DropdownProps> = ({
@@ -30,6 +32,7 @@ export const FieldOptionDropdown: React.FC<DropdownProps> = ({
 	onChange,
 	emptyLabel,
 	onClear,
+	describedBy,
 }) => {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const triggerButtonRef = useRef<HTMLButtonElement>(null);
@@ -141,6 +144,7 @@ export const FieldOptionDropdown: React.FC<DropdownProps> = ({
 					.join(' ')}
 				onClick={toggleOpen}
 				onKeyDown={handleButtonKeyDown}
+				aria-describedby={describedBy}
 			>
 				<span className="wpo-otd-tag" style={selectedStyle}>
 					{selectedOption ? selectedOption.label : placeholder}
