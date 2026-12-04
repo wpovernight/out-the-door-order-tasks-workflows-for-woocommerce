@@ -1,4 +1,4 @@
-import { readCss, ruleBody } from './css';
+import { readCss, ruleBody, rulesOf } from './css';
 
 const css = readCss('task-manager.css');
 const root = '#wpo-otd-order-manager';
@@ -19,15 +19,15 @@ const specificity = (selector: string): [number, number] => [
  * The declarations of every rule for the templates preview, one per line.
  */
 const templateDeclarations = (): string[] =>
-	Array.from(
-		css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)
-	)
-		.filter(
-			([, selector]) =>
-				selector.includes('.task-templates') ||
-				selector.includes('.templates-view')
+	rulesOf(css)
+		.filter(({ selectors }) =>
+			selectors.some(
+				(selector) =>
+					selector.includes('.task-templates') ||
+					selector.includes('.templates-view')
+			)
 		)
-		.flatMap(([, , body]) =>
+		.flatMap(({ body }) =>
 			body
 				.split(';')
 				.map((line) => line.trim())
