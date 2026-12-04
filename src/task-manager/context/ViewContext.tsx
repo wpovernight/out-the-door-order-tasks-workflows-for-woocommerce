@@ -43,8 +43,6 @@ export const ViewProvider: React.FC<{ children: React.ReactNode }> = ({
 		setSearchQuery('');
 	}, [view]);
 
-	// Navigate to new view within the task-manager section, once a view
-	// guarding against being left (useLeaveGuard) lets it go.
 	const setView = (newView: View) => {
 		whenMayLeave(() => navigate(`/task-manager/${newView}`));
 	};

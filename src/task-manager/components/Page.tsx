@@ -20,12 +20,7 @@ const coreRoutes: TaskManagerRoute[] = [
 	{ path: 'templates/*', element: <TemplatesView /> },
 ];
 
-/**
- * The view a route draws, named by its path's first segment: `templates/*`
- * is the templates view.
- *
- * @param path The route's path.
- */
+// A path may end in "/*", which is no class name.
 const viewNameOf = (path: string): string => path.split('/')[0];
 
 export default function Page() {

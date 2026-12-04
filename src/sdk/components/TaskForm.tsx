@@ -78,7 +78,6 @@ export interface TaskFormFieldArgs {
 	disabled: boolean;
 }
 
-/** What the task form holds, as an add-on at its top reads and fills it. */
 export interface TaskFormValues {
 	title: string;
 	description: string;
@@ -88,9 +87,6 @@ export interface TaskFormValues {
 	priority?: number;
 }
 
-/**
- * What an add-on's filter for the top of the task form is given.
- */
 export interface TaskFormTopArgs {
 	mode: 'add' | 'edit' | 'settings';
 	/** The task being edited; none when adding a task or in settings mode. */
@@ -155,17 +151,8 @@ export interface TaskSettingsMode {
 	readOnly?: boolean;
 	/** Lets the title be left empty; it is required by default. */
 	titleOptional?: boolean;
-	/**
-	 * What the title shows while empty, e.g. where the title comes from once
-	 * the settings are used; "Write a name for your task." by default.
-	 */
 	titlePlaceholder?: string;
-	/**
-	 * What the status's unset choice reads, e.g. where the status comes from
-	 * once the settings are used; "First status column" by default.
-	 */
 	statusEmptyLabel?: string;
-	/** What the priority's unset choice reads; "No priority" by default. */
 	priorityEmptyLabel?: string;
 }
 
@@ -325,9 +312,7 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 	>({});
 	const addonValuesRef = useRef<Record<string, TaskFormFieldValue>>({});
 
-	// The status and priority picked in the form, by hand or by an add-on.
-	// The dropdowns show what is held here, so setting a choice again always
-	// shows it, even after another was picked in between.
+	// Held here so that setting the same choice again still shows it.
 	const [picked, setPicked] = useState<PickedOptions>({});
 	const pickedRef = useRef<PickedOptions>({});
 	const pick = (slug: keyof PickedOptions, option: FieldOption | null) => {
@@ -674,7 +659,6 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		);
 	}
 
-	// What the dropdowns show: a choice picked in the form, else the default.
 	defaultOptionsRef.current = {
 		status: statusOption,
 		priority: priorityOption,
@@ -806,7 +790,6 @@ export const TaskForm: React.FC<TaskFormProps> = ({
 		})
 		.filter((addon) => null !== addon.content);
 
-	// An add-on's content at the top of the form, which may read and fill it.
 	const topArgs: TaskFormTopArgs = {
 		mode,
 		task: settings ? undefined : task,

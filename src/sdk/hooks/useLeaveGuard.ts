@@ -31,8 +31,7 @@ export async function confirmLeave(): Promise<boolean> {
 }
 
 /**
- * Run a move away from the screen, such as a tab or view switch, once every
- * view guarding against being left lets it go: at once when none guards it.
+ * Run a move away from the screen once every guard allows it.
  *
  * @param go Moves away from the screen.
  */

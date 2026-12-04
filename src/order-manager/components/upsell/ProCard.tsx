@@ -9,13 +9,6 @@ interface ProCardProps {
 	text: string;
 }
 
-/**
- * The card telling people what Pro adds to a feature, with a link to Pro.
- *
- * @param props
- * @param props.title
- * @param props.text
- */
 export const ProCard = ({ title, text }: ProCardProps) => {
 	const titleId = useId();
 

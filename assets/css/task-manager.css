@@ -1180,7 +1180,7 @@
 }
 
 /* ========================================
-   Templates View: a read-only preview of task templates
+   Templates View
    ======================================== */
 
 #wpo-otd-order-manager .task-manager-tab .view.templates-view {
@@ -1263,8 +1263,7 @@
     margin-left: auto;
 }
 
-/* The preview's row actions are unavailable, not busy: core's disabled cursor, whatever an add-on's busy row actions
-   show, and no hover background, as the Automations preview's disabled controls. */
+/* Unavailable, not busy, whatever an add-on shows. */
 #wpo-otd-order-manager .task-templates-row .task-templates-actions > li > button[aria-disabled="true"],
 #wpo-otd-order-manager .task-templates-row .task-templates-actions > li > button[aria-disabled="true"]:hover {
     cursor: not-allowed;

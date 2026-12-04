@@ -5,13 +5,6 @@ import { ProCard } from '@orderManager/components/upsell/ProCard';
 import { ProHint } from '@orderManager/components/upsell/ProHint';
 import { getExampleTemplates, type ExampleTemplate } from './exampleTemplates';
 
-/**
- * One example template: its name, its priority and status, and its disabled
- * edit and delete buttons.
- *
- * @param props
- * @param props.template
- */
 const ExampleTemplateRow = ({ template }: { template: ExampleTemplate }) => (
 	<li className="task-templates-row">
 		<span
@@ -77,10 +70,6 @@ const ExampleTemplateRow = ({ template }: { template: ExampleTemplate }) => (
 	</li>
 );
 
-/**
- * A read-only preview of task templates: three examples and the Pro card.
- * Every control is disabled and says it is available in Pro.
- */
 export const TemplatesPreview = () => {
 	/**
 	 * Whether the preview shows the card about Pro's task templates.

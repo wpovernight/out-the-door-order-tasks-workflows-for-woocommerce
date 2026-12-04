@@ -18,7 +18,7 @@ interface ProHintProps {
 	/** Renders the control, given the props that tie it to the hint. */
 	children: (props: ProHintControlProps) => React.ReactNode;
 	className?: string;
-	/** The element that holds the control and hint: a span, or a list item in a list of controls. */
+	/** Use li inside a list. */
 	as?: 'span' | 'li';
 }
 
