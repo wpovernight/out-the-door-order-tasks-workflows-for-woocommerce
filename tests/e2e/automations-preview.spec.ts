@@ -26,7 +26,10 @@ test('the Automations tab previews example rules and Pro', async ({
 	await tabs.getByRole('button', { name: 'Automations' }).click();
 
 	await expect(page).toHaveURL(/#\/automations$/);
-	await expect(tabs.locator('li.active')).toHaveText('Automations');
+	// An active add-on may add its count of failing rules.
+	await expect(tabs.locator('li.active')).toHaveText(
+		/^Automations(\d+ failing rules?)?$/
+	);
 	await expect(
 		page.getByRole('heading', { name: 'Active Rules' })
 	).toBeVisible();
