@@ -47,7 +47,8 @@ class EmailServiceTest extends IntegrationTestCase {
 
 		$this->assertStringContainsString( '#' . $task['id'], $html );
 		$this->assertStringContainsString( 'Details &amp; more', $html );
-		$this->assertStringContainsString( 'First line<br />', $html );
+		// WordPress versions differ in how kses writes the line break.
+		$this->assertMatchesRegularExpression( '#First line<br ?/?>\s*Second line#', $html );
 		$this->assertStringContainsString( '<strong>Status:</strong>', $html );
 		$this->assertStringContainsString( 'In progress', $html );
 		$this->assertStringContainsString( 'High', $html );
