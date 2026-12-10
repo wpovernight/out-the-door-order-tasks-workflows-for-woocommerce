@@ -54,9 +54,20 @@ const dragOnlyWhileHandlePressed = (
 	handle: HTMLElement
 ): (() => void) => {
 	let dragStarted = false;
-	const press = () => {
+	const press = (event: PointerEvent) => {
+		// Only the primary button starts a drag.
+		if (0 !== event.button) {
+			return;
+		}
+
 		dragStarted = false;
 		element.setAttribute('draggable', 'true');
+
+		// A selection over the handle would be dragged instead of the element.
+		const selection = element.ownerDocument.getSelection();
+		if (selection && !selection.isCollapsed) {
+			selection.removeAllRanges();
+		}
 	};
 	const release = () => element.setAttribute('draggable', 'false');
 	const startDrag = () => {

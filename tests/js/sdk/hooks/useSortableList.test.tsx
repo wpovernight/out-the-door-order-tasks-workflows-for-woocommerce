@@ -233,6 +233,29 @@ const drag = (
 	return over;
 };
 
+/**
+ * Press a pointer button on an element. jsdom has no PointerEvent: a browser's
+ * one is a MouseEvent too, which carries the button.
+ *
+ * @param target The element pressed.
+ * @param button The button, the primary one by default.
+ */
+const press = (target: Element, button = 0) =>
+	fireEvent(target, new MouseEvent('pointerdown', { bubbles: true, button }));
+
+/**
+ * Select the text of the whole list, the way a drag across rows would.
+ */
+const selectList = () => {
+	const range = document.createRange();
+	range.selectNodeContents(document.querySelector('ul') as HTMLElement);
+	const selection = document.getSelection() as Selection;
+	selection.removeAllRanges();
+	selection.addRange(range);
+};
+
+const selectedText = () => String(document.getSelection());
+
 const renderList = (props: React.ComponentProps<typeof List>) => {
 	const result = render(<List {...props} />);
 	document
@@ -424,7 +447,7 @@ describe('useSortableItem and useSortableMonitor', () => {
 			renderList({ ids: ['a'], withHandle: true });
 			expect(item().getAttribute('draggable')).toBe('false');
 
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			expect(item().getAttribute('draggable')).toBe('true');
 
 			fireEvent.pointerUp(handleOf());
@@ -434,11 +457,11 @@ describe('useSortableItem and useSortableMonitor', () => {
 		it('stops being draggable when the pointer is let go away from the handle', () => {
 			renderList({ ids: ['a'], withHandle: true });
 
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			fireEvent.pointerUp(document.body);
 			expect(item().getAttribute('draggable')).toBe('false');
 
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			fireEvent.pointerUp(window);
 			expect(item().getAttribute('draggable')).toBe('false');
 		});
@@ -446,7 +469,7 @@ describe('useSortableItem and useSortableMonitor', () => {
 		it('stops being draggable when the press is cancelled without a drag', () => {
 			renderList({ ids: ['a'], withHandle: true });
 
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			fireEvent.pointerCancel(handleOf());
 			expect(item().getAttribute('draggable')).toBe('false');
 		});
@@ -454,7 +477,7 @@ describe('useSortableItem and useSortableMonitor', () => {
 		it('stays draggable through the cancel a starting drag causes, until the drop', () => {
 			renderList({ ids: ['a', 'b'], withHandle: true });
 
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			fireEvent.dragStart(item());
 			fireEvent.pointerCancel(handleOf());
 			expect(item().getAttribute('draggable')).toBe('true');
@@ -463,7 +486,7 @@ describe('useSortableItem and useSortableMonitor', () => {
 			expect(item().getAttribute('draggable')).toBe('false');
 
 			// The next press starts afresh: a cancel without a drag ends it.
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			fireEvent.pointerCancel(handleOf());
 			expect(item().getAttribute('draggable')).toBe('false');
 		});
@@ -471,14 +494,48 @@ describe('useSortableItem and useSortableMonitor', () => {
 		it('stays undraggable when pressed away from the handle', () => {
 			renderList({ ids: ['a'], withHandle: true });
 
-			fireEvent.pointerDown(item());
+			press(item());
 			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
+		it('empties a selection when its handle is pressed', () => {
+			renderList({ ids: ['a', 'b'], withHandle: true });
+			selectList();
+			expect(selectedText()).toBe('ab');
+
+			press(handleOf());
+			expect(selectedText()).toBe('');
+			expect(item().getAttribute('draggable')).toBe('true');
+		});
+
+		it('neither drags nor empties a selection on a press of another button', () => {
+			renderList({ ids: ['a', 'b'], withHandle: true });
+			selectList();
+
+			press(handleOf(), 2);
+			expect(selectedText()).toBe('ab');
+			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
+		it('leaves the selection alone when pressed away from the handle, or while disabled', () => {
+			const { rerender } = renderList({
+				ids: ['a', 'b'],
+				withHandle: true,
+			});
+			selectList();
+			press(item());
+			expect(selectedText()).toBe('ab');
+
+			rerender(<List ids={['a', 'b']} withHandle disabled />);
+			selectList();
+			press(handleOf());
+			expect(selectedText()).toBe('ab');
 		});
 
 		it('stops being draggable once a drag ends', () => {
 			renderList({ ids: ['a', 'b'], withHandle: true });
 
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			drag('a', 'b', 'bottom');
 			expect(item().getAttribute('draggable')).toBe('false');
 		});
@@ -490,7 +547,7 @@ describe('useSortableItem and useSortableMonitor', () => {
 				disabled: true,
 			});
 			expect(item().hasAttribute('draggable')).toBe(false);
-			fireEvent.pointerDown(handleOf());
+			press(handleOf());
 			expect(item().hasAttribute('draggable')).toBe(false);
 
 			rerender(<List ids={['a']} withHandle />);
@@ -500,7 +557,7 @@ describe('useSortableItem and useSortableMonitor', () => {
 			const handle = handleOf();
 			unmount();
 			expect(element.hasAttribute('draggable')).toBe(false);
-			fireEvent.pointerDown(handle);
+			press(handle);
 			expect(element.hasAttribute('draggable')).toBe(false);
 		});
 	});
@@ -512,9 +569,17 @@ describe('useSortableItem and useSortableMonitor', () => {
 		) as HTMLElement;
 		expect(element.getAttribute('draggable')).toBe('true');
 
-		fireEvent.pointerDown(element);
+		press(element);
 		fireEvent.pointerUp(element);
 		expect(element.getAttribute('draggable')).toBe('true');
+	});
+
+	it('leaves the selection alone without a handle', () => {
+		renderList({ ids: ['a', 'b'] });
+		selectList();
+
+		press(document.querySelector('li[data-id="a"]') as HTMLElement);
+		expect(selectedText()).toBe('ab');
 	});
 
 	it('moves the right item when the list changed during the drag', () => {
