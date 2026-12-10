@@ -42,6 +42,32 @@ const isSortableEdge = (edge: unknown): edge is SortableEdge =>
 	'top' === edge || 'bottom' === edge;
 
 /**
+ * Let the element be dragged only while its handle is pressed: a draggable
+ * element's text cannot be selected.
+ *
+ * @param element The element that is dragged.
+ * @param handle  The element it is dragged by.
+ * @return Stops listening.
+ */
+const dragOnlyWhileHandlePressed = (
+	element: HTMLElement,
+	handle: HTMLElement
+): (() => void) => {
+	const press = () => element.setAttribute('draggable', 'true');
+	const release = () => element.setAttribute('draggable', 'false');
+
+	release();
+	handle.addEventListener('pointerdown', press);
+	// The pointer may be let go anywhere, not only over the handle.
+	window.addEventListener('pointerup', release, true);
+
+	return () => {
+		handle.removeEventListener('pointerdown', press);
+		window.removeEventListener('pointerup', release, true);
+	};
+};
+
+/**
  * A copy of the list with the item at `from` moved to `to`, the index it
  * ends up at. An index outside the list leaves the copy as it was.
  *
@@ -74,7 +100,10 @@ export interface UseSortableItemOptions {
 	index: number;
 	/** The element that moves and takes drops, e.g. a table row. */
 	element: RefObject<HTMLElement | null>;
-	/** The element the item is dragged by; the whole element when left out. */
+	/**
+	 * The element the item is dragged by, leaving the rest of its text
+	 * selectable; the whole element when left out.
+	 */
 	handle?: RefObject<HTMLElement | null>;
 	/** Neither dragged nor dropped onto while true. */
 	disabled?: boolean;
@@ -206,10 +235,12 @@ export function useSortableItem({
 			}
 		};
 
+		const dragHandle = handle?.current ?? undefined;
+
 		return combine(
 			draggable({
 				element: target,
-				dragHandle: handle?.current ?? undefined,
+				dragHandle,
 				getInitialData: data,
 				onGenerateDragPreview: ({ nativeSetDragImage }) => {
 					const render = previewRef.current;
@@ -232,7 +263,13 @@ export function useSortableItem({
 					});
 				},
 				onDragStart: () => setIsDragging(true),
-				onDrop: () => setIsDragging(false),
+				onDrop: () => {
+					setIsDragging(false);
+					// A finished drag lets no pointerup through.
+					if (dragHandle) {
+						target.setAttribute('draggable', 'false');
+					}
+				},
 			}),
 			dropTargetForElements({
 				element: target,
@@ -248,7 +285,11 @@ export function useSortableItem({
 				onDrag: onOver,
 				onDragLeave: () => setClosestEdge(null),
 				onDrop: () => setClosestEdge(null),
-			})
+			}),
+			// After draggable(), which marks the whole element draggable.
+			dragHandle
+				? dragOnlyWhileHandlePressed(target, dragHandle)
+				: () => undefined
 		);
 	}, [listId, id, element, handle, disabled]);
 

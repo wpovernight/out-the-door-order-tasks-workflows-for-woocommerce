@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import { moveItem, useSortableItem, useSortableMonitor } from '@sdk';
 import type { SortableItemState } from '@sdk';
 
@@ -30,8 +30,18 @@ jest.mock('@atlaskit/pragmatic-drag-and-drop/element/adapter', () => {
 				);
 		};
 
+	// Like the real one, it marks the whole element draggable while set up.
+	const draggable = (args: Args) => {
+		args.element?.setAttribute('draggable', 'true');
+		const unregister = register('draggables')(args);
+		return () => {
+			unregister();
+			args.element?.removeAttribute('draggable');
+		};
+	};
+
 	return {
-		draggable: register('draggables'),
+		draggable,
 		dropTargetForElements: register('targets'),
 		monitorForElements: register('monitors'),
 	};
@@ -402,6 +412,84 @@ describe('useSortableItem and useSortableMonitor', () => {
 		expect(draggableOf('a').dragHandle).toBe(
 			document.querySelector('[data-handle="a"]')
 		);
+	});
+
+	describe('with a handle', () => {
+		const item = () =>
+			document.querySelector('li[data-id="a"]') as HTMLElement;
+		const handleOf = () =>
+			document.querySelector('[data-handle="a"]') as HTMLElement;
+
+		it('is draggable only while its handle is pressed', () => {
+			renderList({ ids: ['a'], withHandle: true });
+			expect(item().getAttribute('draggable')).toBe('false');
+
+			fireEvent.pointerDown(handleOf());
+			expect(item().getAttribute('draggable')).toBe('true');
+
+			fireEvent.pointerUp(handleOf());
+			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
+		it('stops being draggable when the pointer is let go away from the handle', () => {
+			renderList({ ids: ['a'], withHandle: true });
+
+			fireEvent.pointerDown(handleOf());
+			fireEvent.pointerUp(document.body);
+			expect(item().getAttribute('draggable')).toBe('false');
+
+			fireEvent.pointerDown(handleOf());
+			fireEvent.pointerUp(window);
+			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
+		it('stays undraggable when pressed away from the handle', () => {
+			renderList({ ids: ['a'], withHandle: true });
+
+			fireEvent.pointerDown(item());
+			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
+		it('stops being draggable once a drag ends', () => {
+			renderList({ ids: ['a', 'b'], withHandle: true });
+
+			fireEvent.pointerDown(handleOf());
+			drag('a', 'b', 'bottom');
+			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
+		it('is not draggable at all while disabled, nor once unmounted', () => {
+			const { rerender, unmount } = renderList({
+				ids: ['a'],
+				withHandle: true,
+				disabled: true,
+			});
+			expect(item().hasAttribute('draggable')).toBe(false);
+			fireEvent.pointerDown(handleOf());
+			expect(item().hasAttribute('draggable')).toBe(false);
+
+			rerender(<List ids={['a']} withHandle />);
+			expect(item().getAttribute('draggable')).toBe('false');
+
+			const element = item();
+			const handle = handleOf();
+			unmount();
+			expect(element.hasAttribute('draggable')).toBe(false);
+			fireEvent.pointerDown(handle);
+			expect(element.hasAttribute('draggable')).toBe(false);
+		});
+	});
+
+	it('drags from anywhere on the element without a handle', () => {
+		renderList({ ids: ['a'] });
+		const element = document.querySelector(
+			'li[data-id="a"]'
+		) as HTMLElement;
+		expect(element.getAttribute('draggable')).toBe('true');
+
+		fireEvent.pointerDown(element);
+		fireEvent.pointerUp(element);
+		expect(element.getAttribute('draggable')).toBe('true');
 	});
 
 	it('moves the right item when the list changed during the drag', () => {
