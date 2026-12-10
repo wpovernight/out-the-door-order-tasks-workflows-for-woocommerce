@@ -53,17 +53,35 @@ const dragOnlyWhileHandlePressed = (
 	element: HTMLElement,
 	handle: HTMLElement
 ): (() => void) => {
-	const press = () => element.setAttribute('draggable', 'true');
+	let dragStarted = false;
+	const press = () => {
+		dragStarted = false;
+		element.setAttribute('draggable', 'true');
+	};
 	const release = () => element.setAttribute('draggable', 'false');
+	const startDrag = () => {
+		dragStarted = true;
+	};
+	// A drag starting cancels the pointer too; that drag still needs the
+	// element draggable until it ends.
+	const cancel = () => {
+		if (!dragStarted) {
+			release();
+		}
+	};
 
 	release();
 	handle.addEventListener('pointerdown', press);
+	element.addEventListener('dragstart', startDrag);
 	// The pointer may be let go anywhere, not only over the handle.
 	window.addEventListener('pointerup', release, true);
+	window.addEventListener('pointercancel', cancel, true);
 
 	return () => {
 		handle.removeEventListener('pointerdown', press);
+		element.removeEventListener('dragstart', startDrag);
 		window.removeEventListener('pointerup', release, true);
+		window.removeEventListener('pointercancel', cancel, true);
 	};
 };
 
@@ -286,7 +304,7 @@ export function useSortableItem({
 				onDragLeave: () => setClosestEdge(null),
 				onDrop: () => setClosestEdge(null),
 			}),
-			// After draggable(), which marks the whole element draggable.
+			// Last, so it decides whether the element is draggable.
 			dragHandle
 				? dragOnlyWhileHandlePressed(target, dragHandle)
 				: () => undefined

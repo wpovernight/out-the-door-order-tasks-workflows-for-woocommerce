@@ -443,6 +443,31 @@ describe('useSortableItem and useSortableMonitor', () => {
 			expect(item().getAttribute('draggable')).toBe('false');
 		});
 
+		it('stops being draggable when the press is cancelled without a drag', () => {
+			renderList({ ids: ['a'], withHandle: true });
+
+			fireEvent.pointerDown(handleOf());
+			fireEvent.pointerCancel(handleOf());
+			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
+		it('stays draggable through the cancel a starting drag causes, until the drop', () => {
+			renderList({ ids: ['a', 'b'], withHandle: true });
+
+			fireEvent.pointerDown(handleOf());
+			fireEvent.dragStart(item());
+			fireEvent.pointerCancel(handleOf());
+			expect(item().getAttribute('draggable')).toBe('true');
+
+			drag('a', 'b', 'bottom');
+			expect(item().getAttribute('draggable')).toBe('false');
+
+			// The next press starts afresh: a cancel without a drag ends it.
+			fireEvent.pointerDown(handleOf());
+			fireEvent.pointerCancel(handleOf());
+			expect(item().getAttribute('draggable')).toBe('false');
+		});
+
 		it('stays undraggable when pressed away from the handle', () => {
 			renderList({ ids: ['a'], withHandle: true });
 
