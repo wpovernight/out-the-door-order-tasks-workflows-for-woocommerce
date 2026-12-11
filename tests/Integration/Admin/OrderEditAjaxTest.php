@@ -6,6 +6,7 @@ use WP_Ajax_UnitTestCase;
 use WPAjaxDieContinueException;
 use WPO\OTD\Admin\OrderEdit\Screen;
 use WPO\OTD\Core\Container\Container;
+use WPO\OTD\Core\Lock;
 use WPO\OTD\Enums\FulfillmentStatuses;
 use WPO\OTD\Services\FulfillmentService;
 
@@ -122,6 +123,23 @@ class OrderEditAjaxTest extends WP_Ajax_UnitTestCase {
 		$this->assertFalse( $response['success'] );
 		$this->assertSame( 'Fulfillment quantity cannot exceed 2.', $response['data']['message'] );
 		$this->assertSame( 2, $this->fulfillments->get_fulfilled_quantity( $this->item->get_id() ) );
+	}
+
+	public function test_nothing_is_saved_while_another_request_holds_the_order_lock(): void {
+		$connection = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$connection->set_prefix( $GLOBALS['wpdb']->prefix );
+		$other = Lock::on( $connection );
+		$this->assertTrue( $other->acquire( 'fulfillment_order_' . $this->order->get_id(), 0 ) );
+
+		try {
+			$response = $this->save( array( 'quantity' => 2 ) );
+		} finally {
+			$other->release( 'fulfillment_order_' . $this->order->get_id() );
+		}
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'Another request is changing this order&#039;s fulfillment. Try again.', $response['data']['message'] );
+		$this->assertNull( $this->fulfillments->get_order_item_fulfillment_data( $this->item->get_id() ) );
 	}
 
 	/**

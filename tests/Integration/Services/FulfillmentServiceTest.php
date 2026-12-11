@@ -2,6 +2,7 @@
 
 namespace WPO\OTD\Tests\Integration\Services;
 
+use WPO\OTD\Core\Lock;
 use WPO\OTD\Enums\FulfillmentStatuses;
 use WPO\OTD\Models\Fulfillment;
 use WPO\OTD\Services\FulfillmentService;
@@ -305,6 +306,128 @@ class FulfillmentServiceTest extends IntegrationTestCase {
 		$this->assertSame( 1, $this->service->most_for_entry( \WC_Order_Factory::get_order_item( $item->get_id() ), null ) );
 	}
 
+	public function test_a_change_under_the_order_lock_holds_it(): void {
+		$order = $this->create_order();
+		$other = $this->lock_on_another_connection();
+		$held  = null;
+
+		$result = $this->service->with_order_lock(
+			$order->get_id(),
+			static function () use ( $other, $order, &$held ) {
+				$held = $other->acquire( 'fulfillment_order_' . $order->get_id(), 0 );
+
+				return 'ran';
+			},
+			static fn() => 'busy'
+		);
+
+		$this->assertSame( 'ran', $result );
+		$this->assertFalse( $held );
+	}
+
+	public function test_taking_the_order_lock_reads_the_entries_again(): void {
+		global $wpdb;
+
+		$order = $this->create_order( array( 5 ) );
+		$item  = $this->first_item( $order );
+		$this->service->save_order_item_fulfillment_quantity( $item->get_id(), 1, null );
+		$this->assertSame( 1, $this->service->get_fulfilled_quantity( $item->get_id() ), 'Cached.' );
+
+		// Another request's save, which this request's cache never saw.
+		$wpdb->update(
+			$wpdb->prefix . 'woocommerce_order_itemmeta',
+			array( 'meta_value' => serialize( array( array( 'id' => 1, 'quantity' => 3 ) ) ) ), // phpcs:ignore
+			array( 'order_item_id' => $item->get_id(), 'meta_key' => FulfillmentService::FULFILLMENT_DATA_META_KEY ) // phpcs:ignore
+		);
+
+		$read = $this->service->with_order_lock(
+			$order->get_id(),
+			fn() => $this->service->get_fulfilled_quantity( $item->get_id() ),
+			static fn() => null
+		);
+
+		$this->assertSame( 3, $read );
+	}
+
+	public function test_taking_the_order_lock_reads_the_order_meta_again(): void {
+		global $wpdb;
+
+		$order = $this->create_order( array( 2 ) );
+		$id    = $order->get_id();
+		$this->service->update_order_fulfillment_status_meta( $id );
+		$this->assertSame( FulfillmentStatuses::NOT_FULFILLED, $this->cached_status( $id ), 'Cached.' );
+
+		// Another request's save, which this request's cache never saw.
+		$hpos = \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
+		$this->assertSame(
+			1,
+			$wpdb->update(
+				$hpos ? $wpdb->prefix . 'wc_orders_meta' : $wpdb->postmeta,
+				array( 'meta_value' => FulfillmentStatuses::FULFILLED ), // phpcs:ignore
+				array( $hpos ? 'order_id' : 'post_id' => $id, 'meta_key' => FulfillmentService::ORDER_FULFILLMENT_STATUS_META_KEY ) // phpcs:ignore
+			)
+		);
+
+		$this->assertSame(
+			FulfillmentStatuses::FULFILLED,
+			$this->service->with_order_lock( $id, fn() => $this->cached_status( $id ), static fn() => null )
+		);
+	}
+
+	public function test_taking_the_order_lock_reads_the_line_quantities_again(): void {
+		global $wpdb;
+
+		$order = $this->create_order( array( 5 ) );
+		$id    = $order->get_id();
+		$item  = $this->first_item( $order );
+		$read  = fn() => $this->first_item( wc_get_order( $id ) )->get_quantity();
+		$this->assertSame( 5, $read(), 'Cached.' );
+
+		// Another request's save, which this request's cache never saw.
+		$wpdb->update(
+			$wpdb->prefix . 'woocommerce_order_itemmeta',
+			array( 'meta_value' => '2' ), // phpcs:ignore
+			array( 'order_item_id' => $item->get_id(), 'meta_key' => '_qty' ) // phpcs:ignore
+		);
+
+		$this->assertSame( 2, $this->service->with_order_lock( $id, $read, static fn() => null ) );
+	}
+
+	public function test_taking_the_order_lock_reads_the_refunds_again(): void {
+		$order = $this->create_order( array( 3 ) );
+		$item  = $this->first_item( $order );
+		$this->refund( $order, $item, 1 );
+
+		// The list as this request read it before another one made the refund.
+		wp_cache_set( \WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $order->get_id(), array(), 'orders' );
+		$read = fn() => $this->service->get_quantity_to_fulfil( \WC_Order_Factory::get_order_item( $item->get_id() ) );
+		$this->assertSame( 3, $read(), 'Cached.' );
+
+		$this->assertSame( 2, $this->service->with_order_lock( $order->get_id(), $read, static fn() => null ) );
+	}
+
+	public function test_a_refund_leaves_the_status_while_another_request_holds_the_order_lock(): void {
+		$order = $this->create_order( array( 2 ) );
+		$item  = $this->first_item( $order );
+		$this->service->save_order_item_fulfillment_quantity( $item->get_id(), 1, null );
+		$this->service->update_order_fulfillment_status_meta( $order->get_id() );
+		$other = $this->lock_on_another_connection();
+		$name  = 'fulfillment_order_' . $order->get_id();
+		$this->assertTrue( $other->acquire( $name, 0 ) );
+
+		try {
+			$this->refund( $order, $item, 1 );
+		} finally {
+			$other->release( $name );
+		}
+
+		$this->assertSame( FulfillmentStatuses::PARTIALLY_FULFILLED, $this->cached_status( $order->get_id() ) );
+
+		$this->service->refresh_order_fulfillment_status( $order->get_id() );
+
+		$this->assertSame( FulfillmentStatuses::FULFILLED, $this->cached_status( $order->get_id() ) );
+	}
+
 	public function test_the_fulfilled_quantity_adds_up_every_entry(): void {
 		$order = $this->create_order( array( 5, 1 ) );
 		$this->ship( $order, array( array( 1, 3 ) ) );
@@ -527,5 +650,17 @@ class FulfillmentServiceTest extends IntegrationTestCase {
 		return static function () use ( &$calls ) {
 			return $calls;
 		};
+	}
+
+	/**
+	 * Locks taken on a connection of their own, as another request's would be.
+	 *
+	 * @return Lock
+	 */
+	private function lock_on_another_connection(): Lock {
+		$connection = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$connection->set_prefix( $GLOBALS['wpdb']->prefix );
+
+		return Lock::on( $connection );
 	}
 }

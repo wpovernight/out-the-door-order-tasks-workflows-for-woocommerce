@@ -2,6 +2,8 @@
 
 namespace WPO\OTD\Services;
 
+use Automattic\WooCommerce\Caches\OrderCache;
+use WPO\OTD\Core\Lock;
 use WPO\OTD\Core\Logger;
 use WPO\OTD\Enums\FulfillmentStatuses;
 use WPO\OTD\Models\Fulfillment;
@@ -12,6 +14,17 @@ defined( 'ABSPATH' ) || exit;
 final class FulfillmentService {
 	public const FULFILLMENT_DATA_META_KEY         = '_wpo_otd_fulfillment_data';
 	public const ORDER_FULFILLMENT_STATUS_META_KEY = '_wpo_otd_fulfillment_status';
+
+	private readonly Lock $lock;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Lock $lock
+	 */
+	public function __construct( Lock $lock ) {
+		$this->lock = $lock;
+	}
 
 	/**
 	 * Register hooks.
@@ -213,6 +226,154 @@ final class FulfillmentService {
 	}
 
 	/**
+	 * Take the lock that keeps two requests from changing an order's fulfillments at once. Each save reads a line's
+	 * entries and writes them back, so two requests at once could lose units or go past the quantity they checked.
+	 * Once taken, what this request cached of the order is dropped, as another request may have changed it meanwhile:
+	 * read the order and its lines again after taking it.
+	 *
+	 * For a change that ends in another hook than it starts in. Others use with_order_lock().
+	 *
+	 * @param int $order_id
+	 *
+	 * @return bool|null True when taken, false when another request still held it after the timeout, null when the
+	 *                   database refused it: go ahead without it then, see Lock::run().
+	 */
+	public function acquire_order_lock( int $order_id ): ?bool {
+		$locked = $this->lock->acquire( $this->order_lock_name( $order_id ) );
+
+		if ( null === $locked ) {
+			Logger::warning( "Order {$order_id}'s fulfillments change without its lock, which the database refused." );
+		}
+
+		if ( false !== $locked ) {
+			$this->forget_cached_lines( $order_id );
+		}
+
+		return $locked;
+	}
+
+	/**
+	 * Release the lock acquire_order_lock() took.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return void
+	 */
+	public function release_order_lock( int $order_id ): void {
+		$this->lock->release( $this->order_lock_name( $order_id ) );
+	}
+
+	/**
+	 * Run a change to an order's fulfillments while holding the order's lock, see acquire_order_lock().
+	 *
+	 * @template T
+	 * @param int           $order_id
+	 * @param callable(): T $callback  The change, which reads the order and checks the quantities once it holds the lock.
+	 * @param callable(): T $when_busy Run instead when another request still holds the lock after the timeout.
+	 *
+	 * @return T
+	 */
+	public function with_order_lock( int $order_id, callable $callback, callable $when_busy ): mixed {
+		return $this->lock->run(
+			$this->order_lock_name( $order_id ),
+			function () use ( $order_id, $callback ) {
+				$this->forget_cached_lines( $order_id );
+
+				return $callback();
+			},
+			$when_busy
+		);
+	}
+
+	/**
+	 * Recalculate an order's cached status while holding the order's lock: without it, the status worked out here could
+	 * overwrite a newer one another request saves meanwhile. When another request keeps the lock, the status stays as
+	 * it is.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return void
+	 */
+	public function refresh_order_fulfillment_status( int $order_id ): void {
+		$this->with_order_lock(
+			$order_id,
+			fn() => $this->update_order_fulfillment_status_meta( $order_id ),
+			fn() => $this->log_stale_status( $order_id )
+		);
+	}
+
+	/**
+	 * Log that an order's cached status was not recalculated.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return void
+	 */
+	private function log_stale_status( int $order_id ): void {
+		Logger::warning( "The fulfillment status of order {$order_id} was not refreshed: another request held the order's lock." );
+	}
+
+	/**
+	 * The name of an order's fulfillment lock.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return string
+	 */
+	private function order_lock_name( int $order_id ): string {
+		return "fulfillment_order_{$order_id}";
+	}
+
+	/**
+	 * Drop what this request cached of an order and its lines, so they are read again from the database.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return void
+	 */
+	private function forget_cached_lines( int $order_id ): void {
+		$this->forget_cached_order( $order_id );
+
+		$order = wc_get_order( $order_id );
+
+		if ( ! $order instanceof \WC_Abstract_Order ) {
+			return;
+		}
+
+		foreach ( array_keys( $order->get_items() ) as $item_id ) {
+			wp_cache_delete( 'item-' . $item_id, 'order-items' );
+			wp_cache_delete( $item_id, 'order_item_meta' );
+			\WC_Cache_Helper::invalidate_cache_group( 'object_' . $item_id );
+		}
+
+		wp_cache_delete( 'order-items-' . $order_id, 'orders' );
+
+		// Reading the order above may have cached it again, with its old lines.
+		$this->forget_cached_order( $order_id );
+	}
+
+	/**
+	 * Drop what this request cached of an order itself, its lines aside.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return void
+	 */
+	private function forget_cached_order( int $order_id ): void {
+		wp_cache_delete( \WC_Order::generate_meta_cache_key( $order_id, 'orders' ), 'orders' );
+		wp_cache_delete( \WC_Cache_Helper::get_cache_prefix( 'orders' ) . 'refund_ids' . $order_id, 'orders' );
+
+		$store = \WC_Data_Store::load( 'order' );
+		if ( $store->has_callable( 'clear_cached_data' ) ) {
+			$store->clear_cached_data( array( $order_id ) );
+		}
+
+		if ( class_exists( OrderCache::class ) ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		}
+	}
+
+	/**
 	 * Get the fulfillment status of an order item: fulfilled once the fulfilled quantity reaches the item's quantity,
 	 * going past it included.
 	 *
@@ -230,7 +391,8 @@ final class FulfillmentService {
 	}
 
 	/**
-	 * Save fulfillment quantity for an order item.
+	 * Save fulfillment quantity for an order item. The caller checks the quantity, and holds the order's lock, see
+	 * with_order_lock().
 	 *
 	 * @param int      $item_id
 	 * @param int      $quantity
@@ -278,6 +440,9 @@ final class FulfillmentService {
 		$result = (bool) wc_update_order_item_meta( $item_id, self::FULFILLMENT_DATA_META_KEY, $fulfillment_data_array );
 
 		if ( $result ) {
+			// Order item objects cache their meta apart from the meta table's cache, which the update cleared.
+			\WC_Cache_Helper::invalidate_cache_group( 'object_' . $item_id );
+
 			/**
 			 * Fires after a fulfillment quantity has been saved for an order item.
 			 *
@@ -317,14 +482,18 @@ final class FulfillmentService {
 	 *
 	 * This is a denormalized cache that enables efficient queries.
 	 *
-	 * @param \WC_Abstract_Order|int $order Order object or order ID.
+	 * The caller holds the order's lock, see with_order_lock(). refresh_order_fulfillment_status() takes it.
+	 *
+	 * @param \WC_Abstract_Order|int $order Order object or order ID. Given an ID, the order is read again, not taken
+	 *                                      from WooCommerce's caches, which may predate a save.
 	 *
 	 * @return string The computed fulfillment status, or empty string on failure or for a refund.
 	 */
 	public function update_order_fulfillment_status_meta( $order ): string {
-		$order = $order instanceof \WC_Abstract_Order
-			? $order
-			: wc_get_order( $order );
+		if ( ! $order instanceof \WC_Abstract_Order ) {
+			$this->forget_cached_order( (int) $order );
+			$order = wc_get_order( $order );
+		}
 
 		// A refund is no order: its lines are refunded units, with nothing to fulfil.
 		if ( ! $order instanceof \WC_Order ) {
@@ -360,17 +529,23 @@ final class FulfillmentService {
 	 * @return void
 	 */
 	private function refresh_tracked_order( int $order_id ): void {
-		$order = wc_get_order( $order_id );
+		$this->with_order_lock(
+			$order_id,
+			function () use ( $order_id ) {
+				$order = wc_get_order( $order_id );
 
-		if ( ! $order instanceof \WC_Abstract_Order ) {
-			return;
-		}
+				if ( ! $order instanceof \WC_Abstract_Order ) {
+					return;
+				}
 
-		if ( '' === $order->get_meta( self::ORDER_FULFILLMENT_STATUS_META_KEY ) && ! $this->has_fulfillment_entries( $order ) ) {
-			return;
-		}
+				if ( '' === $order->get_meta( self::ORDER_FULFILLMENT_STATUS_META_KEY ) && ! $this->has_fulfillment_entries( $order ) ) {
+					return;
+				}
 
-		$this->update_order_fulfillment_status_meta( $order );
+				$this->update_order_fulfillment_status_meta( $order );
+			},
+			fn() => $this->log_stale_status( $order_id )
+		);
 	}
 
 	/**
@@ -400,17 +575,44 @@ final class FulfillmentService {
 		$count  = 0;
 
 		foreach ( $orders as $order ) {
-			foreach ( $order->get_items() as $item ) {
-				$this->delete_order_item_fulfillment_data( $item->get_id() );
-			}
+			$order_id = $order->get_id();
 
-			$order->delete_meta_data( self::ORDER_FULFILLMENT_STATUS_META_KEY );
-			$order->save();
+			$count += $this->with_order_lock(
+				$order_id,
+				fn() => $this->clear_order( $order_id ),
+				static function () use ( $order_id ): int {
+					Logger::warning( "The fulfillment data of order {$order_id} was not cleared: another request held the order's lock." );
 
-			$count++;
+					return 0;
+				}
+			);
 		}
 
 		return $count;
+	}
+
+	/**
+	 * Remove an order's fulfillment data. The caller holds the order's lock.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return int 1, or 0 when the order is gone.
+	 */
+	private function clear_order( int $order_id ): int {
+		$order = wc_get_order( $order_id );
+
+		if ( ! $order instanceof \WC_Abstract_Order ) {
+			return 0;
+		}
+
+		foreach ( $order->get_items() as $item ) {
+			$this->delete_order_item_fulfillment_data( $item->get_id() );
+		}
+
+		$order->delete_meta_data( self::ORDER_FULFILLMENT_STATUS_META_KEY );
+		$order->save();
+
+		return 1;
 	}
 
 	/**

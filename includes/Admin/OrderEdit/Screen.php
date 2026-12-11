@@ -6,6 +6,7 @@ defined( 'ABSPATH' ) || exit;
 
 use WPO\OTD\Admin\Assets;
 use WPO\OTD\Admin\OrderManager\Screen as OrderManagerScreen;
+use WPO\OTD\Core\Logger;
 use WPO\OTD\Enums\FulfillmentStatuses;
 use WPO\OTD\Services\FulfillmentService;
 use WPO\OTD\Services\TaskStatusRoleService;
@@ -13,6 +14,13 @@ use WPO\OTD\Services\TaskStatusRoleService;
 final class Screen {
 	private readonly FulfillmentService $fulfillment_service;
 	private readonly TaskStatusRoleService $task_status_role_service;
+
+	/**
+	 * The orders whose fulfillment lock a save of the order items form holds, keyed by order ID.
+	 *
+	 * @var array<int, true>
+	 */
+	private array $held_order_locks = array();
 
 	/**
 	 * Constructor
@@ -359,6 +367,21 @@ final class Screen {
 	 * @return void
 	 */
 	public function save_posted_fulfillment_quantities( int $order_id, array $items ): void {
+		// The caps depend on the line quantities WooCommerce saves after this hook, so the lock is held until
+		// refresh_order_fulfillment_status(), when they are saved.
+		$locked = $this->fulfillment_service->acquire_order_lock( $order_id );
+
+		if ( false === $locked ) {
+			// This form has no way to report an error.
+			Logger::warning( "The fulfillment quantities posted for order {$order_id} were not saved: another request held the order's lock." );
+
+			return;
+		}
+
+		if ( $locked ) {
+			$this->held_order_locks[ $order_id ] = true;
+		}
+
 		if (
 			! isset( $items['wpo-otd-fulfillment-quantity'] ) ||
 			! is_array( $items['wpo-otd-fulfillment-quantity'] ) ) {
@@ -413,7 +436,7 @@ final class Screen {
 	 * Update the order-level fulfillment status cache after order items have been saved.
 	 *
 	 * Runs on `woocommerce_saved_order_items` rather than the `before` hook, since the status depends on the item
-	 * quantities WooCommerce stores in between.
+	 * quantities WooCommerce stores in between. Releases the order's lock save_posted_fulfillment_quantities() took.
 	 *
 	 * @param int   $order_id Order ID.
 	 * @param array $items Order items that were saved.
@@ -421,7 +444,19 @@ final class Screen {
 	 * @return void
 	 */
 	public function refresh_order_fulfillment_status( int $order_id, array $items ): void {
-		$this->fulfillment_service->update_order_fulfillment_status_meta( $order_id );
+		if ( isset( $this->held_order_locks[ $order_id ] ) ) {
+			unset( $this->held_order_locks[ $order_id ] );
+
+			try {
+				$this->fulfillment_service->update_order_fulfillment_status_meta( $order_id );
+			} finally {
+				$this->fulfillment_service->release_order_lock( $order_id );
+			}
+
+			return;
+		}
+
+		$this->fulfillment_service->refresh_order_fulfillment_status( $order_id );
 	}
 
 	/**
@@ -438,7 +473,7 @@ final class Screen {
 
 		if ( $order_id > 0 ) {
 			$this->fulfillment_service->delete_order_item_fulfillment_data( $item_id );
-			$this->fulfillment_service->update_order_fulfillment_status_meta( $order_id );
+			$this->fulfillment_service->refresh_order_fulfillment_status( $order_id );
 		}
 	}
 
@@ -489,37 +524,19 @@ final class Screen {
 			);
 		}
 
-		$fulfillment_id = $this->fulfillment_service->entry_to_edit( $item_id, $fulfillment_id );
-		$total_quantity = $this->fulfillment_service->get_quantity_to_fulfil( $order_item );
-		$most           = $this->fulfillment_service->most_for_entry( $order_item, $fulfillment_id );
-		if ( $quantity > $most ) {
-			wp_send_json_error(
-				array(
-					'message' => sprintf(
-						/* translators: %d: the most the fulfillment may hold */
-						esc_html__( 'Fulfillment quantity cannot exceed %d.', 'out-the-door-order-tasks-workflows-for-woocommerce' ),
-						$most
-					),
-				)
-			);
-		}
-
-		$saved_fulfillment_id = $this->fulfillment_service->save_order_item_fulfillment_quantity(
-			$item_id,
-			$quantity,
-			$fulfillment_id
+		$saved_fulfillment_id = $this->fulfillment_service->with_order_lock(
+			$order_id,
+			fn() => $this->save_edited_entry( $order_item, $fulfillment_id, $quantity ),
+			static fn() => esc_html__( 'Another request is changing this order\'s fulfillment. Try again.', 'out-the-door-order-tasks-workflows-for-woocommerce' )
 		);
 
-		if ( null === $saved_fulfillment_id ) {
-			wp_send_json_error(
-				array(
-					'message' => esc_html__( 'Failed to save fulfillment quantity.', 'out-the-door-order-tasks-workflows-for-woocommerce' ),
-				)
-			);
+		if ( is_string( $saved_fulfillment_id ) ) {
+			wp_send_json_error( array( 'message' => $saved_fulfillment_id ) );
 		}
 
-		$this->fulfillment_service->update_order_fulfillment_status_meta( $order_item->get_order_id() );
-
+		// Read again: another request may have changed the line while this one waited for the lock.
+		$order_item         = \WC_Order_Factory::get_order_item( $item_id ) ?: $order_item;
+		$total_quantity     = $this->fulfillment_service->get_quantity_to_fulfil( $order_item );
 		$fulfilled_quantity = $this->fulfillment_service->get_fulfilled_quantity( $item_id );
 		$fulfillment_status = $this->fulfillment_service->get_item_fulfillment_status( $fulfilled_quantity, $total_quantity );
 
@@ -544,5 +561,44 @@ final class Screen {
 				'quantity'       => $quantity,
 			)
 		);
+	}
+
+	/**
+	 * Save the quantity the editor posted for a line's entry, and the order's status. The caller holds the order's lock.
+	 *
+	 * @param \WC_Order_Item $order_item
+	 * @param int|null       $fulfillment_id The entry the editor named, or 0 or null for none.
+	 * @param int            $quantity
+	 *
+	 * @return int|string The id of the saved entry, or a message saying why nothing was saved.
+	 */
+	private function save_edited_entry( \WC_Order_Item $order_item, ?int $fulfillment_id, int $quantity ): int|string {
+		// Read again: another request may have changed the line while this one waited for the lock.
+		$order_item = \WC_Order_Factory::get_order_item( $order_item->get_id() );
+
+		if ( ! $order_item ) {
+			return esc_html__( 'Order item not found.', 'out-the-door-order-tasks-workflows-for-woocommerce' );
+		}
+
+		$fulfillment_id = $this->fulfillment_service->entry_to_edit( $order_item->get_id(), $fulfillment_id );
+		$most           = $this->fulfillment_service->most_for_entry( $order_item, $fulfillment_id );
+
+		if ( $quantity > $most ) {
+			return sprintf(
+				/* translators: %d: the most the fulfillment may hold */
+				esc_html__( 'Fulfillment quantity cannot exceed %d.', 'out-the-door-order-tasks-workflows-for-woocommerce' ),
+				$most
+			);
+		}
+
+		$saved = $this->fulfillment_service->save_order_item_fulfillment_quantity( $order_item->get_id(), $quantity, $fulfillment_id );
+
+		if ( null === $saved ) {
+			return esc_html__( 'Failed to save fulfillment quantity.', 'out-the-door-order-tasks-workflows-for-woocommerce' );
+		}
+
+		$this->fulfillment_service->update_order_fulfillment_status_meta( $order_item->get_order_id() );
+
+		return $saved;
 	}
 }

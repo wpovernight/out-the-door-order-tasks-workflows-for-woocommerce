@@ -3,6 +3,7 @@
 namespace WPO\OTD\Tests\Integration\Admin;
 
 use WPO\OTD\Admin\OrderEdit\Screen;
+use WPO\OTD\Core\Lock;
 use WPO\OTD\Enums\FulfillmentStatuses;
 use WPO\OTD\Models\Fulfillment;
 use WPO\OTD\Services\FulfillmentService;
@@ -349,6 +350,53 @@ class OrderEditScreenTest extends IntegrationTestCase {
 		$this->assertSame( 0, did_action( 'wpo_otd_fulfillment_quantity_saved' ) );
 	}
 
+	public function test_saving_items_holds_the_order_lock_until_they_are_saved(): void {
+		$order = $this->create_order( array( 3 ) );
+		$item  = $this->first_item( $order );
+		$other = $this->lock_on_another_connection();
+		$name  = 'fulfillment_order_' . $order->get_id();
+
+		$this->post_quantities( $order, array( $item->get_id() => array( 0 => '2' ) ) );
+		$this->assertFalse( $other->acquire( $name, 0 ), 'Held while WooCommerce saves the line quantities.' );
+
+		$this->screen->refresh_order_fulfillment_status( $order->get_id(), array() );
+		$this->assertTrue( $other->acquire( $name, 0 ) );
+		$other->release( $name );
+	}
+
+	public function test_nothing_is_saved_while_another_request_holds_the_order_lock(): void {
+		$order = $this->create_order( array( 3 ) );
+		$item  = $this->first_item( $order );
+		$other = $this->lock_on_another_connection();
+		$name  = 'fulfillment_order_' . $order->get_id();
+		$this->assertTrue( $other->acquire( $name, 0 ) );
+
+		try {
+			$this->post_quantities( $order, array( $item->get_id() => array( 0 => '2' ) ) );
+			$this->screen->refresh_order_fulfillment_status( $order->get_id(), array() );
+		} finally {
+			$other->release( $name );
+		}
+
+		$this->assertNull( $this->fulfillments->get_order_item_fulfillment_data( $item->get_id() ) );
+	}
+
+	public function test_the_status_is_not_refreshed_while_another_request_holds_the_order_lock(): void {
+		$order = $this->create_order( array( 1 ) );
+		$this->fulfillments->save_order_item_fulfillment_quantity( $this->first_item( $order )->get_id(), 1, null );
+		$other = $this->lock_on_another_connection();
+		$name  = 'fulfillment_order_' . $order->get_id();
+		$this->assertTrue( $other->acquire( $name, 0 ) );
+
+		try {
+			$this->screen->refresh_order_fulfillment_status( $order->get_id(), array() );
+		} finally {
+			$other->release( $name );
+		}
+
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( FulfillmentService::ORDER_FULFILLMENT_STATUS_META_KEY ) );
+	}
+
 	public function test_the_order_status_is_refreshed_after_saving_items(): void {
 		$order = $this->create_order( array( 1 ) );
 		$this->fulfillments->save_order_item_fulfillment_quantity( $this->first_item( $order )->get_id(), 1, null );
@@ -498,6 +546,18 @@ class OrderEditScreenTest extends IntegrationTestCase {
 		$this->screen->order_items_values( $item->get_product(), $item, $item->get_id() );
 
 		return ob_get_clean();
+	}
+
+	/**
+	 * Locks taken on a connection of their own, as another request's would be.
+	 *
+	 * @return Lock
+	 */
+	private function lock_on_another_connection(): Lock {
+		$connection = new \wpdb( DB_USER, DB_PASSWORD, DB_NAME, DB_HOST );
+		$connection->set_prefix( $GLOBALS['wpdb']->prefix );
+
+		return Lock::on( $connection );
 	}
 
 	/**
