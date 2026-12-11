@@ -46,6 +46,8 @@ final class ArchitectureTest extends TestCase {
 					'Core/ForeignKeys.php',
 					'Core/Installer.php',
 					'Core/Schema.php',
+					// Take and release named locks, which belong to no table.
+					'Core/Lock.php',
 				)
 			),
 			'Only repositories and the installer may use $wpdb; elsewhere, go through a repository.'

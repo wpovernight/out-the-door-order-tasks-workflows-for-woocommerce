@@ -9,6 +9,7 @@ use WPO\OTD\Exceptions\InvalidStatusKeyException;
 use WPO\OTD\Exceptions\StatusBeingDeletedException;
 use WPO\OTD\Exceptions\StatusKeyTakenException;
 use WPO\OTD\Models\CustomOrderStatus;
+use WPO\OTD\Core\Lock;
 use WPO\OTD\Core\Logger;
 use WPO\OTD\Repositories\CustomOrderStatusRepository;
 use WPO\OTD\Utilities\Paginator;
@@ -48,11 +49,6 @@ class CustomOrderStatusService {
 	public const GROUP = 'wpo-otd';
 
 	/**
-	 * Seconds a change or deletion of a status waits while another request changes or deletes it.
-	 */
-	private const DELETION_LOCK_TIMEOUT = 3;
-
-	/**
 	 * The most orders one batch of a status deletion moves, unless filtered.
 	 */
 	private const DEFAULT_DELETION_BATCH_SIZE = 50;
@@ -68,6 +64,7 @@ class CustomOrderStatusService {
 	private const WOOCOMMERCE_STATUS_KEYS = array( 'pending', 'processing', 'on-hold', 'completed', 'cancelled', 'refunded', 'failed', 'checkout-draft' );
 
 	private readonly CustomOrderStatusRepository $repository;
+	private readonly Lock $lock;
 
 	/**
 	 * @var CustomOrderStatus[]|null
@@ -78,9 +75,11 @@ class CustomOrderStatusService {
 	 * Constructor.
 	 *
 	 * @param CustomOrderStatusRepository $repository
+	 * @param Lock                        $lock
 	 */
-	public function __construct( CustomOrderStatusRepository $repository ) {
+	public function __construct( CustomOrderStatusRepository $repository, Lock $lock ) {
 		$this->repository = $repository;
+		$this->lock       = $lock;
 	}
 
 	/**
@@ -595,9 +594,6 @@ class CustomOrderStatusService {
 	 * Run a change to a custom order status while holding the status's lock, so changes and deletions of it cannot
 	 * interleave.
 	 *
-	 * When the database refuses the lock outright, rather than waiting for it, the change runs without it, which is
-	 * logged: a server that refuses named locks would otherwise block every change.
-	 *
 	 * @template T
 	 * @param int           $id
 	 * @param callable(): T $callback  The change.
@@ -606,24 +602,7 @@ class CustomOrderStatusService {
 	 * @return T
 	 */
 	private function with_status_lock( int $id, callable $callback, callable $when_busy ): mixed {
-		$lock   = "custom_status_deletion_{$id}";
-		$locked = $this->repository->acquire_lock( $lock, self::DELETION_LOCK_TIMEOUT );
-
-		if ( null === $locked ) {
-			Logger::warning( "Custom order status {$id} changes without its lock, which the database refused: " . $this->repository->get_last_db_error() );
-
-			return $callback();
-		}
-
-		if ( ! $locked ) {
-			return $when_busy();
-		}
-
-		try {
-			return $callback();
-		} finally {
-			$this->repository->release_lock( $lock );
-		}
+		return $this->lock->run( "custom_status_deletion_{$id}", $callback, $when_busy );
 	}
 
 	/**

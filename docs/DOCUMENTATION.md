@@ -85,6 +85,7 @@ They initialize the plugin environment, ensure prerequisites are met, and wire t
 - **Providers/CoreServiceProvider.php**: The free plugin's provider — binds nothing, since the container autowires, and on boot wires its hooks, REST routes, and admin screens by request context.
 - **Installer.php**: An injectable service that manages database table creation, version-based migrations, and initial data setup, resolved from a container at a composition root.
 - **DependencyChecker.php**: Verifies required dependencies (e.g., WooCommerce) and PHP/WordPress version compatibility.
+- **Lock.php**: Takes and releases named database locks, which keep two requests from changing the same thing at once.
 - **Logger.php**: A static logging utility that wraps WooCommerce's `WC_Logger`, providing convenience methods for all log levels.
 
 📁 `includes/Core/`

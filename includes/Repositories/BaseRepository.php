@@ -4,6 +4,7 @@ namespace WPO\OTD\Repositories;
 
 use InvalidArgumentException;
 use RuntimeException;
+use WPO\OTD\Core\Lock;
 use WPO\OTD\Models\BaseModel;
 use WPO\OTD\Utilities\Paginator;
 
@@ -1011,10 +1012,7 @@ abstract class BaseRepository {
 	}
 
 	/**
-	 * Take a named database lock, held until release_lock() or until the connection ends.
-	 *
-	 * MySQL lock names are shared by every database on the server, so the name is scoped to this site's database and
-	 * table prefix. A connection may take a lock it holds already.
+	 * Take a named database lock on this repository's connection, see Lock::acquire().
 	 *
 	 * @param string $name
 	 * @param int    $timeout Seconds to wait while another connection holds the lock.
@@ -1023,11 +1021,7 @@ abstract class BaseRepository {
 	 *                   the database could not take it.
 	 */
 	public function acquire_lock( string $name, int $timeout ): ?bool {
-		$query = $this->wpdb->prepare( 'SELECT GET_LOCK( %s, %d )', $this->lock_name( $name ), $timeout );
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query is prepared on the line above.
-		$result = $this->wpdb->get_var( $query );
-
-		return null === $result ? null : '1' === (string) $result;
+		return Lock::on( $this->wpdb )->acquire( $name, $timeout );
 	}
 
 	/**
@@ -1038,20 +1032,7 @@ abstract class BaseRepository {
 	 * @return void
 	 */
 	public function release_lock( string $name ): void {
-		$query = $this->wpdb->prepare( 'SELECT RELEASE_LOCK( %s )', $this->lock_name( $name ) );
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $query is prepared on the line above.
-		$this->wpdb->query( $query );
-	}
-
-	/**
-	 * The server-wide lock name for a lock of this site, short enough for MySQL's 64 characters.
-	 *
-	 * @param string $name
-	 *
-	 * @return string
-	 */
-	private function lock_name( string $name ): string {
-		return 'wpo_otd_' . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . '|' . $this->wpdb->prefix . '|' . $name );
+		Lock::on( $this->wpdb )->release( $name );
 	}
 
 	/**

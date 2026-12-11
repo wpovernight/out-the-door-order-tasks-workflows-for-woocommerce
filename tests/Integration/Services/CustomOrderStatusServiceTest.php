@@ -4,6 +4,7 @@ namespace WPO\OTD\Tests\Integration\Services;
 
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Utilities\OrderUtil;
+use WPO\OTD\Core\Lock;
 use WPO\OTD\Models\CustomOrderStatus;
 use WPO\OTD\Repositories\CustomOrderStatusRepository;
 use WPO\OTD\Services\CustomOrderStatusService;
@@ -905,8 +906,8 @@ class CustomOrderStatusServiceTest extends IntegrationTestCase {
 
 		$this->assertNull( $this->service->find( $doomed->id ) );
 		$this->assertCount( 2, $warnings );
-		$this->assertStringContainsString( "Custom order status {$status->id} changes without its lock", $warnings[0] );
-		$this->assertStringContainsString( "Custom order status {$doomed->id} changes without its lock", $warnings[1] );
+		$this->assertStringContainsString( "without the custom_status_deletion_{$status->id} lock", $warnings[0] );
+		$this->assertStringContainsString( "without the custom_status_deletion_{$doomed->id} lock", $warnings[1] );
 	}
 
 	public function test_a_status_gone_before_its_last_batch_is_not_announced_again(): void {
@@ -1399,10 +1400,10 @@ class CustomOrderStatusServiceTest extends IntegrationTestCase {
 	public function test_a_status_is_not_being_deleted_when_the_statuses_cannot_be_read(): void {
 		$status = $this->service->create( array( 'label' => 'Packed' ) );
 		$this->mark_deleting( $status->id );
-		$this->assertTrue( ( new CustomOrderStatusService( new CustomOrderStatusRepository() ) )->is_being_deleted( 'packed' ), 'The status is flagged.' );
+		$this->assertTrue( ( new CustomOrderStatusService( new CustomOrderStatusRepository(), new Lock() ) )->is_being_deleted( 'packed' ), 'The status is flagged.' );
 		$this->fail_queries( '/^SELECT .* FROM \w+wpo_otd_custom_statuses\b/' );
 
-		$this->assertFalse( ( new CustomOrderStatusService( new CustomOrderStatusRepository() ) )->is_being_deleted( 'packed' ) );
+		$this->assertFalse( ( new CustomOrderStatusService( new CustomOrderStatusRepository(), new Lock() ) )->is_being_deleted( 'packed' ) );
 	}
 
 	/**
