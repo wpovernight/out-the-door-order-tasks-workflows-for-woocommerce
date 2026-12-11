@@ -47,6 +47,7 @@ final class OutTheDoor {
 	 */
 	private function __construct() {
 		require $this->plugin_path() . '/vendor/autoload.php';
+		require_once $this->plugin_path() . '/includes/functions/fulfillment.php';
 
 		$this->define_constants();
 		$this->init_hooks();
@@ -65,14 +66,14 @@ final class OutTheDoor {
 			return;
 		}
 
-		$this->kernel = new Kernel( new Container() );
-		$this->kernel->add_provider( new CoreServiceProvider() );
+		$kernel = new Kernel( new Container() );
+		$kernel->add_provider( new CoreServiceProvider() );
 
 		// Register the WP-CLI provider.
 		// The class_exists() check should NOT be removed, as the CLI classes
 		// are excluded from the distributed build.
 		if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( CliServiceProvider::class ) ) {
-			$this->kernel->add_provider( new CliServiceProvider() );
+			$kernel->add_provider( new CliServiceProvider() );
 		}
 
 		/**
@@ -84,7 +85,7 @@ final class OutTheDoor {
 
 		foreach ( $providers as $provider ) {
 			if ( $provider instanceof ServiceProvider ) {
-				$this->kernel->add_provider( $provider );
+				$kernel->add_provider( $provider );
 			} else {
 				_doing_it_wrong(
 					__METHOD__,
@@ -94,7 +95,26 @@ final class OutTheDoor {
 			}
 		}
 
-		$this->kernel->boot();
+		$kernel->boot();
+
+		// Kept once booted, so service() gives nothing before every binding exists.
+		$this->kernel = $kernel;
+	}
+
+	/**
+	 * Get a service for the wpo_otd_* functions in includes/functions/, which have no constructor to take one in.
+	 *
+	 * Not for other plugins: the services and this method may change in any release. Call the wpo_otd_* functions.
+	 *
+	 * @internal
+	 *
+	 * @template T of object
+	 * @param class-string<T> $service
+	 *
+	 * @return T|null Null until the plugin has booted, or when it cannot run.
+	 */
+	public function service( string $service ): ?object {
+		return $this->kernel?->container()->get( $service );
 	}
 
 	/**

@@ -113,6 +113,15 @@ final class ArchitectureTest extends TestCase {
 		);
 	}
 
+	public function test_only_the_public_functions_ask_the_bootstrap_for_a_service(): void {
+		$this->assertSame(
+			array(),
+			$this->files_matching( '/->\s*service\s*\(/', array( 'functions/' ) ),
+			'Only the functions in includes/functions/ may call WPO_OTD()->service(); classes take their dependencies'
+				. ' in the constructor.'
+		);
+	}
+
 	public function test_only_providers_build_repositories_and_services(): void {
 		$this->assertSame(
 			array(),

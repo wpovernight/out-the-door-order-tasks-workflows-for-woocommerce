@@ -121,6 +121,13 @@ The frontend is built with React + TypeScript. Each feature has its own admin sc
 
 📁 `includes/Admin/` (PHP screens) and the root-level `src/` (React/TypeScript apps)
 
+### 7. Public Functions
+Global `wpo_otd_*` functions are the plugin's public PHP API, next to its hooks. They are thin wrappers: the logic lives in the services.
+- Functions marked `@internal`, `WPO_OTD()->service()`, the kernel, the container and the classes are not part of the public API and may change in any release.
+- Functions are grouped in one file per area, loaded in `OutTheDoor::__construct()`.
+
+📁 `includes/functions/`
+
 ---
 
 ## 🛠️ Development Setup
