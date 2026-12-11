@@ -44,6 +44,7 @@ class OrderEditScreenTest extends IntegrationTestCase {
 				'woocommerce_before_save_order_items'  => 'save_posted_fulfillment_quantities',
 				'woocommerce_saved_order_items'        => 'refresh_order_fulfillment_status',
 				'woocommerce_before_delete_order_item' => 'on_delete_order_item',
+				'woocommerce_delete_order_item'        => 'on_deleted_order_item',
 				'admin_enqueue_scripts'                => 'enqueue_scripts',
 				'wp_ajax_wpo_otd_save_fulfillment'     => 'ajax_save_fulfillment',
 			) as $hook => $method
@@ -412,14 +413,53 @@ class OrderEditScreenTest extends IntegrationTestCase {
 		$this->fulfillments->save_order_item_fulfillment_quantity( $items[0]->get_id(), 1, null );
 		$this->fulfillments->update_order_fulfillment_status_meta( $order->get_id() );
 
-		$this->screen->on_delete_order_item( $items[0]->get_id() );
+		$this->screen->register_hooks();
+		wc_delete_order_item( $items[0]->get_id() );
 
+		$this->assertSame( 1, did_action( 'wpo_otd_fulfillment_data_deleted' ) );
 		$this->assertNull( $this->fulfillments->get_order_item_fulfillment_data( $items[0]->get_id() ) );
 		$this->assertSame( FulfillmentStatuses::NOT_FULFILLED, wc_get_order( $order->get_id() )->get_meta( FulfillmentService::ORDER_FULFILLMENT_STATUS_META_KEY ) );
 	}
 
+	/**
+	 * @dataProvider line_deletion_provider
+	 */
+	public function test_a_deleted_line_no_longer_counts_for_the_status( callable $delete ): void {
+		$order = $this->create_order( array( 1, 1 ) );
+		$items = array_values( $order->get_items() );
+		$this->fulfillments->save_order_item_fulfillment_quantity( $items[0]->get_id(), 1, null );
+		$this->fulfillments->update_order_fulfillment_status_meta( $order->get_id() );
+
+		$this->screen->register_hooks();
+		$delete( $items[1] );
+
+		$this->assertSame( FulfillmentStatuses::FULFILLED, wc_get_order( $order->get_id() )->get_meta( FulfillmentService::ORDER_FULFILLMENT_STATUS_META_KEY ), 'The line left is fulfilled.' );
+	}
+
+	public function line_deletion_provider(): array {
+		return array(
+			'by ID'         => array( static fn( $item ) => wc_delete_order_item( $item->get_id() ) ),
+			'by the object' => array( static fn( $item ) => $item->delete() ),
+		);
+	}
+
+	public function test_deleting_a_line_holds_the_order_lock_until_it_is_deleted(): void {
+		$order = $this->create_order( array( 1 ) );
+		$id    = $this->first_item( $order )->get_id();
+		$other = $this->lock_on_another_connection();
+		$name  = 'fulfillment_order_' . $order->get_id();
+
+		$this->screen->on_delete_order_item( $id );
+		$this->assertFalse( $other->acquire( $name, 0 ), 'Held while WooCommerce deletes the line.' );
+
+		$this->screen->on_deleted_order_item( $id );
+		$this->assertTrue( $other->acquire( $name, 0 ) );
+		$other->release( $name );
+	}
+
 	public function test_deleting_an_unknown_line_does_nothing(): void {
 		$this->screen->on_delete_order_item( 999999 );
+		$this->screen->on_deleted_order_item( 999999 );
 
 		$this->assertSame( 0, did_action( 'wpo_otd_fulfillment_data_deleted' ) );
 	}

@@ -23,6 +23,14 @@ final class Screen {
 	private array $held_order_locks = array();
 
 	/**
+	 * The order of each line being deleted, and whether the deletion holds its fulfillment lock, keyed by line ID: once
+	 * deleted, a line no longer tells its order.
+	 *
+	 * @var array<int, array{order_id: int, locked: bool}>
+	 */
+	private array $deleted_items = array();
+
+	/**
 	 * Constructor
 	 *
 	 * @param FulfillmentService    $fulfillment_service
@@ -48,7 +56,8 @@ final class Screen {
 		add_action( 'woocommerce_admin_order_item_values', array( $this, 'order_items_values' ), 10, 3 );
 		add_action( 'woocommerce_before_save_order_items', array( $this, 'save_posted_fulfillment_quantities' ), 10, 2 );
 		add_action( 'woocommerce_saved_order_items', array( $this, 'refresh_order_fulfillment_status' ), 10, 2 );
-		add_action( 'woocommerce_before_delete_order_item', array( $this, 'on_delete_order_item' ), 10, 2 );
+		add_action( 'woocommerce_before_delete_order_item', array( $this, 'on_delete_order_item' ) );
+		add_action( 'woocommerce_delete_order_item', array( $this, 'on_deleted_order_item' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_scripts' ) );
 		add_action( 'wp_ajax_wpo_otd_save_fulfillment', array( $this, 'ajax_save_fulfillment' ) );
 	}
@@ -444,23 +453,33 @@ final class Screen {
 	 * @return void
 	 */
 	public function refresh_order_fulfillment_status( int $order_id, array $items ): void {
-		if ( isset( $this->held_order_locks[ $order_id ] ) ) {
-			unset( $this->held_order_locks[ $order_id ] );
+		$locked = isset( $this->held_order_locks[ $order_id ] );
+		unset( $this->held_order_locks[ $order_id ] );
 
-			try {
-				$this->fulfillment_service->update_order_fulfillment_status_meta( $order_id );
-			} finally {
-				$this->fulfillment_service->release_order_lock( $order_id );
-			}
-
-			return;
-		}
-
-		$this->fulfillment_service->refresh_order_fulfillment_status( $order_id );
+		$this->finish_change( $order_id, $locked );
 	}
 
 	/**
-	 * Handle cleanup of fulfillment data when an order item is deleted.
+	 * Update an order's fulfillment status after a change that spans two hooks, and release the lock it held.
+	 *
+	 * @param int  $order_id
+	 * @param bool $locked   Whether the change holds the order's lock.
+	 *
+	 * @return void
+	 */
+	private function finish_change( int $order_id, bool $locked ): void {
+		try {
+			$this->fulfillment_service->refresh_order_fulfillment_status( $order_id );
+		} finally {
+			if ( $locked ) {
+				$this->fulfillment_service->release_order_lock( $order_id );
+			}
+		}
+	}
+
+	/**
+	 * Handle cleanup of fulfillment data when an order item is about to be deleted. Holds the order's lock until
+	 * on_deleted_order_item(), so no other request fulfils the line while WooCommerce deletes it.
 	 *
 	 * @param int $item_id Order item ID.
 	 *
@@ -472,8 +491,29 @@ final class Screen {
 		$order_id   = $order_item ? $order_item->get_order_id() : 0;
 
 		if ( $order_id > 0 ) {
+			// The deletion goes ahead even when another request keeps the lock: this hook cannot stop it.
+			$this->deleted_items[ $item_id ] = array(
+				'order_id' => $order_id,
+				'locked'   => true === $this->fulfillment_service->acquire_order_lock( $order_id ),
+			);
+
 			$this->fulfillment_service->delete_order_item_fulfillment_data( $item_id );
-			$this->fulfillment_service->refresh_order_fulfillment_status( $order_id );
+		}
+	}
+
+	/**
+	 * Update the order-level fulfillment status cache once an order item is deleted, so it no longer counts.
+	 *
+	 * @param int $item_id Order item ID.
+	 *
+	 * @return void
+	 */
+	public function on_deleted_order_item( int $item_id ): void {
+		$deleted = $this->deleted_items[ $item_id ] ?? null;
+		unset( $this->deleted_items[ $item_id ] );
+
+		if ( null !== $deleted ) {
+			$this->finish_change( $deleted['order_id'], $deleted['locked'] );
 		}
 	}
 
