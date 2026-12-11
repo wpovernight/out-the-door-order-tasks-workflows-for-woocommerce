@@ -173,6 +173,46 @@ final class FulfillmentService {
 	}
 
 	/**
+	 * Get the entry a change to a line goes to: the one named, or else the line's first. The order screen shows one
+	 * entry per line, so a page opened before the line had an entry updates that entry instead of adding a second one.
+	 *
+	 * @param int      $item_id
+	 * @param int|null $fulfillment_id 0 or null when no entry is named.
+	 *
+	 * @return int|null Null when the line has no entry yet, so saving adds one.
+	 */
+	public function entry_to_edit( int $item_id, ?int $fulfillment_id = null ): ?int {
+		if ( $fulfillment_id > 0 ) {
+			return $fulfillment_id;
+		}
+
+		$entries = $this->get_order_item_fulfillment_data( $item_id );
+
+		return $entries ? $entries[0]->id : null;
+	}
+
+	/**
+	 * Get the most units one entry of a line may hold: the line's quantity to fulfil less what its other entries hold.
+	 *
+	 * @param \WC_Order_Item $item
+	 * @param int|null       $fulfillment_id The entry, or null for a new one.
+	 * @param int|null       $quantity       The line's quantity, when it is about to change; default the saved one.
+	 *
+	 * @return int Never below 0.
+	 */
+	public function most_for_entry( \WC_Order_Item $item, ?int $fulfillment_id, ?int $quantity = null ): int {
+		$others = 0;
+
+		foreach ( $this->get_order_item_fulfillment_data( $item->get_id() ) ?? array() as $entry ) {
+			if ( $entry->id !== $fulfillment_id ) {
+				$others += $entry->quantity;
+			}
+		}
+
+		return max( 0, $this->get_quantity_to_fulfil( $item, $quantity ) - $others );
+	}
+
+	/**
 	 * Get the fulfillment status of an order item: fulfilled once the fulfilled quantity reaches the item's quantity,
 	 * going past it included.
 	 *

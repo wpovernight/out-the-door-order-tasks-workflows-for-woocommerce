@@ -276,6 +276,35 @@ class FulfillmentServiceTest extends IntegrationTestCase {
 		);
 	}
 
+	public function test_the_entry_to_edit_is_the_named_one_or_else_the_first(): void {
+		$item = $this->first_item( $this->create_order( array( 5 ) ) );
+
+		$this->assertNull( $this->service->entry_to_edit( $item->get_id() ) );
+
+		$this->service->save_order_item_fulfillment_quantity( $item->get_id(), 1, null );
+		$this->service->save_order_item_fulfillment_quantity( $item->get_id(), 1, 2 );
+
+		$this->assertSame( 1, $this->service->entry_to_edit( $item->get_id() ) );
+		$this->assertSame( 1, $this->service->entry_to_edit( $item->get_id(), 0 ) );
+		$this->assertSame( 2, $this->service->entry_to_edit( $item->get_id(), 2 ) );
+	}
+
+	public function test_an_entry_may_hold_what_the_other_entries_leave(): void {
+		$order = $this->create_order( array( 5 ) );
+		$item  = $this->first_item( $order );
+		$this->service->save_order_item_fulfillment_quantity( $item->get_id(), 1, null );
+		$this->service->save_order_item_fulfillment_quantity( $item->get_id(), 2, 2 );
+
+		$this->assertSame( 3, $this->service->most_for_entry( $item, 1 ) );
+		$this->assertSame( 4, $this->service->most_for_entry( $item, 2 ) );
+		$this->assertSame( 2, $this->service->most_for_entry( $item, null ) );
+		$this->assertSame( 0, $this->service->most_for_entry( $item, 1, 1 ), 'Never below 0, for a quantity about to drop.' );
+
+		$this->refund( $order, $item, 1 );
+
+		$this->assertSame( 1, $this->service->most_for_entry( \WC_Order_Factory::get_order_item( $item->get_id() ), null ) );
+	}
+
 	public function test_the_fulfilled_quantity_adds_up_every_entry(): void {
 		$order = $this->create_order( array( 5, 1 ) );
 		$this->ship( $order, array( array( 1, 3 ) ) );
